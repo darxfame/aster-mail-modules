@@ -24,6 +24,40 @@ async function fixture(network, initial = {}) {
 }
 const notFound = () => { throw Object.assign(new Error('fictional missing room'), { code: 'http-error', status: 404 }); };
 const configured = { server: 'https://app.ktalk.ru', apiKey: 'fictional-secret' };
+// Shape observed in the public demo GET for a fresh random address (no real IDs).
+const defaultRoom = name => ({ roomName: name, moderators: [], anonymousModerators: [], onlineUsers: [], sessionHalls: [], conferenceId: 'fictional-conference' });
+test('room prefix is validated, normalized and combined with a full random UUID', async () => {
+  const { roomPrefix, newRoomName } = await import('../ktalk/core.js');
+  assert.equal(roomPrefix(), 'aster'); assert.equal(roomPrefix(' Team42 '), 'team42');
+  for (const prefix of ['', 'team42', 'a'.repeat(24)]) {
+    const first = newRoomName(prefix), second = newRoomName(prefix);
+    assert.match(first, new RegExp(`^${prefix}[a-f0-9]{32}$`)); assert.notEqual(first, second);
+  }
+  for (const prefix of ['a'.repeat(25), 'команда', 'a-b', '../room', 'a b', 'a?x', null, 1]) assert.throws(() => roomPrefix(prefix));
+});
+test('prefix settings preserve credentials, pending workflow and old room verification', async () => {
+  const pending = { server: configured.server, name: `aster${'a'.repeat(32)}`, title: 'Fictional', url: `${configured.server}/aster${'a'.repeat(32)}`, status: 'unknown' };
+  const f = await fixture(() => ({ roomName: pending.name, title: pending.title }), { ...configured, pending });
+  assert.equal((await f.commands.settings()).roomPrefix, 'aster');
+  assert.equal((await f.commands['save-prefix']({ prefix: ' Team42 ' })).roomPrefix, 'team42');
+  assert.equal(f.state().apiKey, configured.apiKey); assert.deepEqual(f.state().pending, pending);
+  assert.equal(f.requests.length, 0);
+  assert.equal((await f.commands.check()).pending.status, 'created');
+  for (const prefix of ['bad/path', 'a'.repeat(25), null, undefined]) assert.equal((await f.commands['save-prefix']({ prefix })).error, 'prefix');
+  assert.equal(f.state().roomPrefix, 'team42');
+  const cleared = await f.commands.reset({ confirm: true }); assert.equal(cleared.roomPrefix, 'aster');
+});
+test('custom and empty prefixes create HTTPS calendar links and survive restarting verification', async () => {
+  for (const prefix of ['team42', '']) {
+    const f = await fixture(input => input.method === 'GET' ? defaultRoom(input.url.split('/').at(-1)) : { roomName: input.url.split('/').at(-1), title: input.body.title }, configured);
+    await f.commands['save-prefix']({ prefix }); f.api.draft = { title: 'Fictional', body: '', location: '' };
+    const result = await f.commands['create-meeting-room']({}, { editorId: 'prefix-editor' });
+    assert.equal(result.error, undefined); assert.match(result.url, new RegExp(`/` + prefix + '[a-f0-9]{32}$'));
+    assert.equal(f.writes[0].input.location, result.url);
+    const restart = await fixture(() => ({ roomName: f.state().pending.name, title: 'Fictional' }), f.state());
+    assert.equal((await restart.commands.check()).pending.status, 'created');
+  }
+});
 test('server and room parsing accepts custom HTTPS and test_room but rejects escapes', async () => {
   const { serverOrigin, roomURL } = await import('../ktalk/core.js');
   assert.equal(serverOrigin('app.ktalk.ru'), 'https://app.ktalk.ru');
@@ -72,6 +106,113 @@ test('GET failures and existing rooms never become a PUT; verification is read-o
   assert.equal(f.requests[0].method, 'GET');
   assert.equal((await f.commands.acknowledge({ confirm: false })).error, 'pending');
   await f.commands.acknowledge({ confirm: true }); assert.equal(f.state().pending, undefined);
+});
+test('SSO preflight failures explain the actual stage and HTTP status without creating a room', async () => {
+  for (const language of ['ru', 'en']) {
+    for (const status of [401, 403, 429, 500, null]) {
+      const f = await fixture(() => { throw Object.assign(new Error('private-token private-response https://company.example.test'), { code: status ? 'http-error' : 'network-unknown', status }); }, { server: 'https://diy.ktalk.ru' });
+      f.setAuth({ connected: true, origin: 'https://diy.ktalk.ru' });
+      const call = f.api.call;
+      f.api.call = (method, input) => method === 'ui.context' ? { language } : call(method, input);
+      f.api.draft = { title: 'Fictional meeting', body: 'Preserve agenda' };
+      const result = await f.commands['create-meeting-room']({}, { editorId: 'draft' });
+      assert.equal(result.error, true);
+      assert.match(result.message, language === 'ru' ? /Запрос создания не отправлялся/ : /No creation request was sent/);
+      if (status) assert.match(result.message, new RegExp(`HTTP ${status}`));
+      if (status === 403) assert.match(result.message, language === 'ru' ? /Проверьте права/ : /Check the user/);
+      assert.doesNotMatch(result.message, /private-token|private-response|company\.example/);
+      assert.equal(f.requests.length, 1); assert.equal(f.requests[0].method, 'GET');
+      assert.equal(f.state().pending, undefined); assert.equal(f.writes.length, 0);
+    }
+  }
+});
+test('calendar distinguishes collisions, rejected creation and uncertain writes', async () => {
+  for (const failure of ['collision', 403, 500, 'invalid']) {
+    const f = await fixture(input => {
+      if (input.method === 'GET') { if (failure === 'collision') return { ...defaultRoom(input.url.split('/').at(-1)), title: 'Existing fictional room' }; return notFound(); }
+      if (failure === 'invalid') return {};
+      throw { code: 'http-error', status: failure };
+    }, configured);
+    f.api.draft = { title: 'Fictional', body: '' };
+    const result = await f.commands['create-meeting-room']({}, { editorId: 'draft' });
+    assert.equal(result.error, true);
+    assert.match(result.message, failure === 'collision' ? /already taken/ : failure === 403 ? /rejected the creation request/ : /Creation will not be repeated/);
+    assert.doesNotMatch(result.message, /No creation request was sent/);
+    assert.equal(f.writes.length, 0);
+    if (failure !== 'collision') {
+      assert.equal(f.state().pending.status, failure === 403 ? 'rejected' : 'unknown');
+      await f.commands['create-meeting-room']({}, { editorId: 'draft' });
+      assert.equal(f.requests.filter(request => request.method === 'PUT').length, 1);
+    }
+  }
+});
+test('fresh-address GET 200 default settings permits one PUT and keeps safe durable diagnostics', async () => {
+  const f = await fixture(input => input.method === 'GET' ? defaultRoom(input.url.split('/').at(-1)) : { roomName: input.url.split('/').at(-1), title: input.body.title }, configured);
+  const result = await f.commands.create({ title: 'Private meeting title', confirm: true });
+  assert.equal(result.pending.status, 'created');
+  assert.deepEqual(f.requests.map(request => request.method), ['GET', 'PUT']);
+  assert.equal(result.lastAttempt.url, result.pending.url);
+  assert.equal(result.lastAttempt.check.kind, 'default'); assert.equal(result.lastAttempt.check.http, '2xx');
+  assert.equal(result.lastAttempt.write.kind, 'created');
+  assert.doesNotMatch(JSON.stringify(result.lastAttempt), /Private meeting title|fictional-secret|fictional-conference/);
+  const restart = await fixture(() => assert.fail('No replay after restart'), f.state());
+  assert.deepEqual((await restart.commands.settings()).lastAttempt, result.lastAttempt);
+  assert.equal((await restart.commands.create({ title: 'Again', confirm: true })).error, 'pending');
+});
+test('configured, active and malformed GET 200 results block PUT and remain visible without pending state', async () => {
+  for (const change of [{ title: 'Existing' }, { description: 'Private' }, { moderators: [{ key: 'private-user' }] }, { onlineUsers: [{ name: 'Private name' }] }, { anonymousModerators: ['private'] }, { sessionHalls: [{ title: 'Private' }] }, { pinCode: '1234' }, { roomStream: { isEnabled: true } }, { roomStream: { isActive: true } }, { roomStream: { viewersCount: 1 } }, { sipSettings: [] }, { roomStream: { isEnabled: 'false' } }, { roomName: 'wrong' }, { moderators: 'invalid' }]) {
+    const f = await fixture(input => ({ ...defaultRoom(input.url.split('/').at(-1)), ...change }), configured);
+    const result = await f.commands.create({ title: 'Fictional', confirm: true });
+    assert.ok(['read', 'collision'].includes(result.error)); assert.equal(f.requests.length, 1);
+    assert.equal(f.state().pending, undefined); assert.equal(result.lastAttempt.write.kind, 'not-sent');
+    assert.match(result.lastAttempt.url, /\/aster[a-f0-9]{32}$/);
+    assert.doesNotMatch(JSON.stringify(result.lastAttempt), /Private|private-user|1234/);
+    assert.deepEqual((await f.commands.settings()).lastAttempt, result.lastAttempt);
+  }
+});
+test('calendar accepts default SIP/disabled stream metadata and inserts only the HTTPS room URL', async () => {
+  for (const metadata of [{ sipSettings: {}, roomStream: {} }, { sipSettings: { sipUri: '', sipNumber: '', phoneNumbers: [] }, roomStream: { isEnabled: false, isActive: false, viewersCount: 0 } }, { sipSettings: { sipUri: 'sip:private@fictional.test', sipNumber: 'private-number', phoneNumbers: ['private-phone'] }, roomStream: { isEnabled: false, isActive: false, viewersCount: 0, streamKey: 'private-stream-key' } }]) {
+    const f = await fixture(input => input.method === 'GET' ? { ...defaultRoom(input.url.split('/').at(-1)), ...metadata } : { roomName: input.url.split('/').at(-1), title: input.body.title }, configured);
+    f.api.draft = { title: 'Fictional', body: 'Keep agenda', location: '' };
+    const result = await f.commands['create-meeting-room']({}, { editorId: 'calendar-editor' });
+    assert.equal(result.error, undefined); assert.match(result.url, /^https:\/\/app\.ktalk\.ru\/aster[a-f0-9]{32}$/);
+    assert.deepEqual(f.requests.map(request => request.method), ['GET', 'PUT']);
+    assert.equal(f.writes[0].input.location, result.url); assert.match(f.writes[0].input.body, /^Keep agenda\n\nJoin KTalk: https:/);
+    assert.doesNotMatch(JSON.stringify(f.state().lastAttempt), /sip:|private-number|private-phone|private-stream-key/);
+    assert.doesNotMatch(JSON.stringify(f.writes), /sip:|private-/);
+    assert.equal(f.state().lastAttempt.check.hasPin, false); assert.equal(f.state().lastAttempt.check.streamActive, false);
+    await f.commands['create-meeting-room']({}, { editorId: 'calendar-editor' });
+    assert.equal(f.requests.filter(request => request.method === 'PUT').length, 1);
+  }
+});
+test('diagnostics persist read failures, uncertain PUT and read-only verification without copying service errors', async () => {
+  const failedRead = await fixture(() => { throw { code: 'http-error', status: 403, message: 'private-response' }; }, configured);
+  const result = await failedRead.commands.create({ title: 'Fictional', confirm: true });
+  assert.equal(result.lastAttempt.check.http, 403); assert.equal(result.lastAttempt.write.kind, 'not-sent');
+  let verify = false;
+  const f = await fixture(input => {
+    if (input.method === 'PUT') throw { code: 'network-unknown', message: 'private-response' };
+    const room = defaultRoom(input.url.split('/').at(-1)); return verify ? { ...room, title: 'Fictional' } : room;
+  }, configured);
+  assert.equal((await f.commands.create({ title: 'Fictional', confirm: true })).lastAttempt.write.kind, 'unknown');
+  assert.equal((await f.commands.check()).lastAttempt.verification.kind, 'invalid');
+  verify = true; assert.equal((await f.commands.check()).lastAttempt.verification.kind, 'confirmed');
+  assert.equal(f.requests.filter(request => request.method === 'PUT').length, 1);
+  assert.doesNotMatch(JSON.stringify(f.state().lastAttempt), /private-response/);
+});
+test('storage failures prevent an unrecorded PUT and preserve unknown intent after a completed PUT', async () => {
+  for (const failAt of [1, 2, 3, 4]) {
+    const f = await fixture(input => input.method === 'GET' ? defaultRoom(input.url.split('/').at(-1)) : { roomName: input.url.split('/').at(-1), title: input.body.title }, configured);
+    const call = f.api.call; let saves = 0;
+    f.api.call = async (method, input) => { if (method === 'storage.set' && ++saves === failAt) throw new Error('Fictional storage failure'); return call(method, input); };
+    await assert.rejects(f.commands.create({ title: 'Fictional', confirm: true }), /storage failure/);
+    assert.equal(f.requests.filter(request => request.method === 'PUT').length, failAt === 4 ? 1 : 0);
+    if (failAt === 4) {
+      assert.equal(f.state().pending.status, 'unknown');
+      const restart = await fixture(() => assert.fail('No replay'), f.state());
+      assert.equal((await restart.commands.create({ title: 'Again', confirm: true })).error, 'pending');
+    }
+  }
 });
 test('corporate sessions use a host handle, never expose tokens and can be cleared', async () => {
   const f = await fixture(input => { if (input.method === 'GET') return notFound(); assert.equal(input.auth, 'session'); assert.equal(input.headers, undefined); return { roomName: input.url.split('/').at(-1), title: input.body.title }; }, { server: 'https://diy.ktalk.ru' });

@@ -80,14 +80,35 @@ app.whenReady().then(async () => {
   assert.doesNotMatch(JSON.stringify(result), /fictional-private-session/);
   assert.doesNotMatch(JSON.stringify(await host.catalog()), /fictional-private-session/);
   const originalRequest = M.requestJSON;
+  for (const status of [401, 403, 429, null]) {
+    // Each case represents a separate user action; honor the SDK's 40 calls/s limit.
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    let reads = 0;
+    M.requestJSON = async (_net, _session, _definition, input, _signal, token) => {
+      assert.equal(token, 'fictional-private-session'); assert.equal(input.method, 'GET'); reads++;
+      throw Object.assign(new Error('fictional-private-response'), { code: status ? 'http-error' : 'network-unknown', ...(status ? { status } : {}) });
+    };
+    const failed = await host.invoke(bundle.manifest.id, 'create-meeting-room', {}, { editorId: 'failed-preflight', draft: {} });
+    assert.equal(failed.error, true); assert.match(failed.message, /Запрос создания не отправлялся/);
+    if (status) assert.match(failed.message, new RegExp(`HTTP ${status}`));
+    assert.doesNotMatch(failed.message, /fictional-private/);
+    assert.equal(reads, 1); assert.equal(records[0].data.pending, undefined);
+    assert.equal(records[0].data.lastAttempt.check.kind, 'failed');
+    assert.equal(records[0].data.lastAttempt.write.kind, 'not-sent');
+    assert.equal((await invoke('settings')).auth.connected, true);
+  }
+  await new Promise(resolve => setTimeout(resolve, 1100));
   M.requestJSON = async (_net, _session, _definition, input, _signal, token) => {
     assert.equal(token, 'fictional-private-session'); assert.equal(input.auth, 'session');
-    if (input.method === 'GET') throw Object.assign(new Error('Fictional missing room'), { code: 'http-error', status: 404 });
+    if (input.method === 'GET') return { roomName: input.url.split('/').at(-1), moderators: [], anonymousModerators: [], onlineUsers: [], sessionHalls: [], sipSettings: { sipUri: 'sip:private@fictional.test', phoneNumbers: [] }, roomStream: { isEnabled: false, isActive: false, viewersCount: 0, streamKey: 'private-stream-key' } };
     puts++; assert.equal(records[0].data.pending.status, 'unknown');
     return { roomName: input.url.split('/').at(-1), title: input.body.title };
   };
   result = await invoke('create', { title: 'Встреча команды', confirm: true });
   assert.equal(result.pending?.status, 'created', JSON.stringify(result)); assert.equal(puts, 1);
+  assert.equal(result.lastAttempt.check.kind, 'default'); assert.equal(result.lastAttempt.write.kind, 'created');
+  assert.equal(result.lastAttempt.check.sipAvailable, true); assert.equal(result.lastAttempt.check.streamEnabled, false);
+  assert.doesNotMatch(JSON.stringify(result.lastAttempt), /sip:|private-stream-key/);
   assert.equal((await invoke('create', { title: 'Must not repeat', confirm: true })).error, 'pending');
   await host.invoke(bundle.manifest.id, 'insert', {}, { editorId: 'fictional-editor', draft: { body: 'Agenda must survive' } });
   assert.match(patch.body, /^Agenda must survive\n\n/); assert.match(patch.location, /^https:\/\/diy.ktalk.ru\/aster/);
@@ -103,6 +124,7 @@ app.whenReady().then(async () => {
   assert.equal(persistedUpgrade.modules[0].data.fixtureMigrationTarget, 'kept');
   assert.equal(persistedUpgrade.modules[0].settingsVersion, 2);
   assert.deepEqual(records[0].data.pending, beforeUpdate.data.pending);
+  assert.deepEqual(records[0].data.lastAttempt, beforeUpdate.data.lastAttempt);
   assert.equal(records[0].auth.token, beforeUpdate.auth.token);
   assert.deepEqual(records[0].originGrants, beforeUpdate.originGrants);
   assert.equal((await invoke('create', { title: 'Must not repeat after update', confirm: true })).error, 'pending'); assert.equal(puts, 1);
@@ -111,6 +133,7 @@ app.whenReady().then(async () => {
   result = await host.invoke(bundle.manifest.id, 'create-meeting-room', {}, editor);
   assert.equal(result.error, undefined); assert.equal(puts, 1);
   assert.match(patch.location, /^https:\/\/diy.ktalk.ru\/aster/);
+  assert.doesNotMatch(JSON.stringify(patch), /sip:|private-stream-key/);
   await host.invoke(bundle.manifest.id, 'create-meeting-room', {}, editor); assert.equal(puts, 1);
   await host.invoke(bundle.manifest.id, 'create-meeting-room', {}, { ...editor, editorId: 'another-calendar-editor' }); assert.equal(puts, 2);
   M.requestJSON = originalRequest;
@@ -125,12 +148,28 @@ app.whenReady().then(async () => {
     await new Promise(resolve => setTimeout(resolve, 250));
     const ui = await view.webContents.executeJavaScript('({ ready: document.querySelector("#server").value, overflow: document.documentElement.scrollWidth > window.innerWidth, password: document.querySelector("#api-key").value })');
     assert.equal(ui.ready, 'https://diy.ktalk.ru'); assert.equal(ui.overflow, false); assert.equal(ui.password, '');
+    const sessionControls = await view.webContents.executeJavaScript('({connectionOpen:document.querySelector("#connection").open,actionsOutside:!["logout","reset"].some(id=>document.getElementById(id).closest("details")),prefix:document.querySelector("#room-prefix").value})');
+    assert.equal(sessionControls.connectionOpen, false); assert.equal(sessionControls.actionsOutside, true);
+    if (scale === 1) {
+      assert.equal(sessionControls.prefix, 'aster');
+      await view.webContents.executeJavaScript('document.querySelector("#room-prefix").value="Team42";document.querySelector("#room-prefix").dispatchEvent(new Event("input"));document.querySelector("#room-settings").requestSubmit()');
+      const prefixDeadline = Date.now() + 5000;
+      while (records[0].data.roomPrefix !== 'team42' && Date.now() < prefixDeadline) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(records[0].data.roomPrefix, 'team42'); assert.equal(records[0].auth.token, 'fictional-private-session');
+      assert.equal(records[0].data.pending.status, 'created'); assert.equal(puts, 2);
+    } else assert.equal(sessionControls.prefix, 'team42');
+    await view.webContents.executeJavaScript('document.querySelector("#connection").open=false');
+    const details = await view.webContents.executeJavaScript('({hidden:document.querySelector("#last-attempt").hidden,url:document.querySelector("#attempt-url").value,check:document.querySelector("#attempt-check").textContent,write:document.querySelector("#attempt-write").textContent})');
+    assert.equal(details.hidden, false); assert.match(details.url, /\/aster[a-f0-9]{32}$/);
+    assert.match(details.check, /HTTP 2xx.*настройки по умолчанию/); assert.match(details.write, /Создание подтверждено/);
+    await new Promise(resolve => setTimeout(resolve, 150));
     const png = await view.webContents.capturePage(); await fs.writeFile(path.join(screenshots, `ktalk-light-${Math.round(scale * 100)}.png`), png.toPNG());
   }
   const view = [...host.views.values()][0].view;
   await view.webContents.executeJavaScript('document.body.dataset.theme="dark"');
+  await new Promise(resolve => setTimeout(resolve, 150));
   await fs.writeFile(path.join(screenshots, 'ktalk-dark-200.png'), (await view.webContents.capturePage()).toPNG());
-  await view.webContents.executeJavaScript('document.querySelector("#api-key").focus(); document.querySelector("#api-key").scrollIntoView({block:"center"})');
+  await view.webContents.executeJavaScript('document.querySelector("#connection").open=true; document.querySelector("#api-key").focus(); document.querySelector("#api-key").scrollIntoView({block:"center"})');
   assert.equal(await view.webContents.executeJavaScript('document.activeElement.id'), 'api-key');
   assert.equal(await view.webContents.executeJavaScript('Boolean(document.querySelector("#create"))'), false);
   await fs.writeFile(path.join(screenshots, 'ktalk-dark-200-bottom.png'), (await view.webContents.capturePage()).toPNG());

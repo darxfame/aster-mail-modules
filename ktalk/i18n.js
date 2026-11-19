@@ -1,4 +1,45 @@
 const en = {
+  'Префикс комнаты': 'Room prefix',
+  'До 24 латинских букв и цифр. Буквы станут строчными. Можно оставить пустым. К префиксу добавляются 32 случайных символа.': 'Up to 24 Latin letters and digits. Letters become lowercase. May be empty. A random 32-character suffix is added.',
+  'Сохранить префикс': 'Save prefix',
+  'Префикс должен содержать до 24 латинских букв и цифр.': 'The prefix must contain up to 24 Latin letters and digits.',
+  'Префикс сохранён. Он применяется к новым комнатам.': 'Prefix saved. It applies to new rooms.',
+  'Последняя попытка создания': 'Last creation attempt',
+  'Адрес комнаты': 'Room address',
+  'Проверка GET': 'GET check',
+  'Создание PUT': 'PUT creation',
+  'Повторная проверка GET': 'GET verification',
+  'Показаны только результат и признаки ответа. Токены, имена участников и сырые ответы не сохраняются в журнале проверки.': 'Only the result and response flags are shown. Tokens, participant names and raw responses are not stored in the check log.',
+  'Проверка выполняется.': 'Check in progress.',
+  'Получены настройки по умолчанию; успешный GET не означает, что адрес занят.': 'Default settings received; a successful GET does not mean the address is taken.',
+  'Найдены настройки или активность комнаты. Изменение заблокировано.': 'Room configuration or activity found. Changes blocked.',
+  'Комната не найдена.': 'Room not found.',
+  'Ответ не соответствует ожидаемому формату или адресу комнаты.': 'The response does not match the expected format or room address.',
+  'Запрос не отправлялся.': 'Request was not sent.',
+  'Создание подтверждено по адресу и названию комнаты.': 'Creation confirmed by room address and title.',
+  'Результат неизвестен. Используйте «Проверить комнату»; запись не повторяется.': 'Result unknown. Use Check room; the write will not be repeated.',
+  'Запрос отклонён.': 'Request rejected.',
+  'Проверка подтвердила адрес и название комнаты.': 'Verification confirmed the room address and title.',
+  'Проверка не выполнена.': 'Check failed.',
+  'Название задано': 'Title present',
+  'Описание задано': 'Description present',
+  'Модераторов': 'Moderators',
+  'Участников онлайн': 'Users online',
+  'Сессионных залов': 'Session halls',
+  'PIN, SIP или трансляция': 'PIN, SIP or stream',
+  'PIN задан': 'PIN present',
+  'SIP-реквизиты доступны (не признак занятой комнаты)': 'SIP dialing details available (not evidence of an occupied room)',
+  'Трансляция включена': 'Streaming enabled',
+  'Трансляция активна': 'Streaming active',
+  'Да': 'Yes',
+  'Нет': 'No',
+  'Проверка адреса комнаты не выполнена. Запрос создания не отправлялся.': 'The room address check failed. No creation request was sent.',
+  'Авторизация Толка отклонена. Выполните вход заново или проверьте API-ключ.': 'KTalk rejected authentication. Sign in again or check the API key.',
+  'Толк запретил доступ к комнатам. Проверьте права пользователя или API-ключа в пространстве.': 'KTalk denied room access. Check the user or API key permissions in the workspace.',
+  'Толк ограничил частоту запросов. Попробуйте позже.': 'KTalk rate limit reached. Try later.',
+  'Нет подтверждённого ответа Толка. Проверьте подключение и адрес пространства.': 'No confirmed KTalk response. Check connectivity and the workspace address.',
+  'Запрос создания отклонён Толком.': 'KTalk rejected the creation request.',
+  'Сессия сохранена. Права на создание комнат проверяются отдельно.': 'Session saved. Room creation permissions are checked separately.',
   'Для корпоративного SSO укажите адрес пространства компании, например company.ktalk.ru.': 'For corporate SSO, enter your company workspace address, such as company.ktalk.ru.',
   'Для корпоративного SSO укажите адрес пространства компании, например company.ktalk.ru. Вход выполняется в это пространство Толка.': 'For corporate SSO, enter your company workspace address, such as company.ktalk.ru. Sign-in uses that KTalk workspace.',
   'Войти через SSO пространства': 'Sign in with workspace SSO',
@@ -70,3 +111,33 @@ const en = {
   'Подтверждаю создание комнаты': 'Confirm room creation'
 };
 export const translator = language => value => language === 'en' ? en[value] || value : value;
+
+// Never display service response bodies, URLs or exception messages here.
+export function roomError(result, tr) {
+  const status = Number.isInteger(result.status) && result.status >= 400 && result.status <= 599 ? result.status : null;
+  const reasons = {
+    401: 'Авторизация Толка отклонена. Выполните вход заново или проверьте API-ключ.',
+    403: 'Толк запретил доступ к комнатам. Проверьте права пользователя или API-ключа в пространстве.',
+    429: 'Толк ограничил частоту запросов. Попробуйте позже.'
+  };
+  const reason = result.invalid ? tr('Ответ не соответствует ожидаемому формату или адресу комнаты.') : reasons[status] ? tr(reasons[status]) : !status ? tr('Нет подтверждённого ответа Толка. Проверьте подключение и адрес пространства.') : '';
+  const prefix = result.error === 'read' && result.stage === 'check' ? 'Проверка адреса комнаты не выполнена. Запрос создания не отправлялся.'
+    : result.error === 'collision' ? 'Случайный адрес уже занят. Новая комната не создана.'
+    : result.error === 'rejected' ? 'Запрос создания отклонён Толком.'
+    : 'Результат неизвестен. Проверьте комнату в Толке. Создание не повторяется.';
+  return [tr(prefix), result.error === 'collision' ? '' : reason, status ? `HTTP ${status}.` : ''].filter(Boolean).join(' ');
+}
+
+export function inspectionText(result, tr) {
+  const labels = {
+    checking: 'Проверка выполняется.', default: 'Получены настройки по умолчанию; успешный GET не означает, что адрес занят.',
+    configured: 'Найдены настройки или активность комнаты. Изменение заблокировано.', missing: 'Комната не найдена.',
+    invalid: 'Ответ не соответствует ожидаемому формату или адресу комнаты.', 'not-sent': 'Запрос не отправлялся.',
+    created: 'Создание подтверждено по адресу и названию комнаты.', unknown: 'Результат неизвестен. Используйте «Проверить комнату»; запись не повторяется.',
+    rejected: 'Запрос отклонён.', confirmed: 'Проверка подтвердила адрес и название комнаты.', failed: 'Проверка не выполнена.'
+  };
+  const http = result?.http === '2xx' || Number.isInteger(result?.http) && result.http >= 400 && result.http <= 599 ? `HTTP ${result.http}. ` : '';
+  const flags = typeof result?.hasPin === 'boolean' ? [['hasPin', 'PIN задан'], ['sipAvailable', 'SIP-реквизиты доступны (не признак занятой комнаты)'], ['streamEnabled', 'Трансляция включена'], ['streamActive', 'Трансляция активна']].map(([key, label]) => `${tr(label)}: ${tr(result[key] ? 'Да' : 'Нет')}`).join('; ') : `${tr('PIN, SIP или трансляция')}: ${tr(result?.protected ? 'Да' : 'Нет')}`;
+  const summary = ['default', 'configured'].includes(result?.kind) ? ` ${tr('Название задано')}: ${tr(result.hasTitle ? 'Да' : 'Нет')}; ${tr('Описание задано')}: ${tr(result.hasDescription ? 'Да' : 'Нет')}; ${tr('Модераторов')}: ${result.moderators}; ${tr('Участников онлайн')}: ${result.users}; ${tr('Сессионных залов')}: ${result.halls}; ${flags}.` : '';
+  return http + tr(labels[result?.kind] || 'Запрос не отправлялся.') + summary;
+}

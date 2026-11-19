@@ -14,8 +14,41 @@ export function roomURL(value, origins) {
   return url.href;
 }
 
-export function newRoomName() {
-  return `aster${crypto.randomUUID().replaceAll('-', '')}`;
+export function roomPrefix(value = 'aster') {
+  if (typeof value !== 'string') throw new Error('prefix');
+  const prefix = value.trim().toLowerCase();
+  if (!/^[a-z0-9]{0,24}$/.test(prefix)) throw new Error('prefix');
+  return prefix;
+}
+
+export function newRoomName(prefix) {
+  return `${roomPrefix(prefix)}${crypto.randomUUID().replaceAll('-', '')}`;
+}
+
+// GET returns default settings for a fresh address, not necessarily a 404.
+// Record only flags/counts, never names, titles, participant data or service IDs.
+export function inspectRoom(room, name) {
+  if (!room || typeof room !== 'object' || Array.isArray(room) || room.roomName !== name) return { kind: 'invalid' };
+  if (['title', 'description', 'pinCode'].some(key => room[key] != null && typeof room[key] !== 'string')) return { kind: 'invalid' };
+  const lists = ['moderators', 'anonymousModerators', 'onlineUsers', 'sessionHalls'];
+  if (lists.some(key => !Array.isArray(room[key]))) return { kind: 'invalid' };
+  const sip = room.sipSettings, stream = room.roomStream;
+  if ([sip, stream].some(value => value != null && (typeof value !== 'object' || Array.isArray(value)))) return { kind: 'invalid' };
+  if (sip && (['sipNumber', 'sipUri'].some(key => sip[key] != null && typeof sip[key] !== 'string') || sip.phoneNumbers != null && (!Array.isArray(sip.phoneNumbers) || sip.phoneNumbers.some(value => typeof value !== 'string')))) return { kind: 'invalid' };
+  if (stream && (['isEnabled', 'isActive'].some(key => stream[key] != null && typeof stream[key] !== 'boolean') || stream.viewersCount != null && (!Number.isInteger(stream.viewersCount) || stream.viewersCount < 0))) return { kind: 'invalid' };
+  const summary = {
+    hasTitle: Boolean(room.title), hasDescription: Boolean(room.description),
+    moderators: room.moderators.length + room.anonymousModerators.length,
+    users: room.onlineUsers.length, halls: room.sessionHalls.length,
+    hasPin: Boolean(room.pinCode),
+    // SIP read-only dialing metadata does not prove that a room is occupied.
+    // Never copy SIP addresses or stream keys into diagnostics or meeting links.
+    sipAvailable: Boolean(sip?.sipUri || sip?.sipNumber || sip?.phoneNumbers?.length),
+    streamEnabled: stream?.isEnabled === true,
+    streamActive: stream?.isActive === true || (stream?.viewersCount || 0) > 0
+  };
+  const configured = summary.hasTitle || summary.hasDescription || summary.moderators || summary.users || summary.halls || summary.hasPin || summary.streamEnabled || summary.streamActive;
+  return { kind: configured ? 'configured' : 'default', ...summary };
 }
 
 export function draftPatch(draft, url, label) {

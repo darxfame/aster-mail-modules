@@ -4,13 +4,13 @@
     {
       "id": "ru.ktalk.meetings",
       "name": "Контур.Толк · KTalk",
-      "version": "0.1.6",
+      "version": "0.1.10",
       "source": {
         "repository": "https://github.com/darxfame/aster-mail-modules",
-        "commit": "40a910eec72a45e50dc68d2c63f44bab94acd731",
+        "commit": "8a3693e8a163512e7f391308e3783efc9b66f980",
         "directory": "ktalk"
       },
-      "sha256": "f9a225d269b922a24e1fedf719faa0cae91839b218dde81841ab49e4aaa892ac",
+      "sha256": "ee9731de847401372c9fbfb85149246f4b5677217fb9604f551eb4ec19528269",
       "permissions": [
         "ui",
         "storage",

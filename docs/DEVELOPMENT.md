@@ -70,6 +70,10 @@ Wildcard origins и перенос учётных данных Exchange запр
 Рабочий пример интеграции — [ktalk](../ktalk/README.md). Контракты запуска приложения
 и корпоративного входа описаны в [extensions.md](sdk/extensions.md).
 
+Пакеты темы содержат один `module.json` с `type: "theme"` и [палитрой](sdk/theme.schema.json).
+Поля `files` и `permissions` оставьте пустыми. Для записи каталога укажите
+`appearance.palette` в `host.features`. Пример — [Northern Tide](../northern-tide/README.md).
+
 ## Оформление и доступность
 
 - Два пробела, точки с запятой, понятные camelCase-имена; код и комментарии на английском.

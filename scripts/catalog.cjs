@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const permissionNames = ['ui', 'storage', 'network', 'calendar.read', 'meeting.draft', 'events', 'meeting.launch', 'auth.session'];
-const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations'];
+const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations', 'appearance.palette'];
 function fail() { throw new Error('Invalid catalog or pinned package mismatch'); }
 function keys(value, allowed, required = allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key)) || required.some(key => !Object.hasOwn(value, key))) fail();
@@ -69,7 +69,7 @@ function pinnedFiles(entry) {
   const read = file => execFileSync('git', ['show', `${entry.source.commit}:${entry.source.directory}/${file}`], { cwd: root, maxBuffer: 10 * 1024 * 1024 });
   const files = new Map([['module.json', read('module.json')]]);
   const manifest = JSON.parse(files.get('module.json'));
-  if (!Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > 199) fail();
+  if (!Array.isArray(manifest.files) || (!manifest.files.length && manifest.type !== 'theme') || manifest.files.length > 199) fail();
   for (const name of manifest.files) { if (!directory(name) || name === 'module.json' || files.has(name)) fail(); files.set(name, read(name)); }
   return files;
 }
@@ -80,6 +80,7 @@ function verifyEntry(entry, files, host) {
   if (files.size !== manifest.files.length + 1 || manifest.files.some(file => !files.has(file)) || fingerprint(files) !== entry.sha256) fail();
   for (const key of ['id', 'name', 'version', 'optionalOrigins', 'meetingLinks', 'authentication']) assert.deepEqual(entry[key], manifest[key]);
   if (manifest.apiVersion !== entry.host.apiVersion) fail();
+  if ((manifest.type === 'theme') !== entry.host.features.includes('appearance.palette')) fail();
   if ((manifest.settingsVersion !== undefined || manifest.settingsMigrations !== undefined) && !entry.host.features.includes('settings.migrations')) fail();
   for (const key of ['permissions', 'networkOrigins', 'networkHeaders']) assert.deepEqual([...entry[key]].sort(), [...(manifest[key] || [])].sort());
   return true;

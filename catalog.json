@@ -81,6 +81,26 @@
           "auth.identity-redirects"
         ]
       }
+    },
+    {
+      "id": "app.astermail.northern-tide",
+      "name": "Northern Tide",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://github.com/darxfame/aster-mail-modules",
+        "commit": "ddf8f807f51df26cbbab5b2ab05d8f9094bbbabe",
+        "directory": "northern-tide"
+      },
+      "sha256": "9fdebacdb70655b042d0b369b442c0be041c51d00cbf07fc7d4b08dceb67cf86",
+      "permissions": [],
+      "networkOrigins": [],
+      "networkHeaders": [],
+      "host": {
+        "apiVersion": 1,
+        "features": [
+          "appearance.palette"
+        ]
+      }
     }
   ]
 }

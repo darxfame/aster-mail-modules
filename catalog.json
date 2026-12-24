@@ -101,6 +101,46 @@
           "appearance.palette"
         ]
       }
+    },
+    {
+      "id": "app.astermail.liquid-glass-light",
+      "name": "Liquid Glass Light",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://github.com/darxfame/aster-mail-modules",
+        "commit": "35b4ce1501d63613967d9cbc456c41cae5481c57",
+        "directory": "liquid-glass-light"
+      },
+      "sha256": "afa2a643b49804a500b5cad3f73f14a21dc951bb99b90bec1ee153af222c7bba",
+      "permissions": [],
+      "networkOrigins": [],
+      "networkHeaders": [],
+      "host": {
+        "apiVersion": 1,
+        "features": [
+          "appearance.palette"
+        ]
+      }
+    },
+    {
+      "id": "app.astermail.liquid-glass-dark",
+      "name": "Liquid Glass Dark",
+      "version": "1.0.0",
+      "source": {
+        "repository": "https://github.com/darxfame/aster-mail-modules",
+        "commit": "35b4ce1501d63613967d9cbc456c41cae5481c57",
+        "directory": "liquid-glass-dark"
+      },
+      "sha256": "5346f82ce3848567c4b44d4b28990269cae10cfbab52ed8d129b7f8244f37acd",
+      "permissions": [],
+      "networkOrigins": [],
+      "networkHeaders": [],
+      "host": {
+        "apiVersion": 1,
+        "features": [
+          "appearance.palette"
+        ]
+      }
     }
   ]
 }

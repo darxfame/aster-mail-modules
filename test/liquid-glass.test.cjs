@@ -46,3 +46,14 @@ for (const [directory, id, name, base] of packages) {
     assert.ok(contrast(manifest.palette.colors, 'onAccent', 'accent') >= 4.5);
   });
 }
+
+test('Liquid Glass palettes are listed as pinned catalog entries', () => {
+  const { pinnedFiles, verifyEntry } = require('../scripts/catalog.cjs');
+  const { modules } = require('../catalog.json');
+  for (const [, id] of packages) {
+    const entry = modules.find(item => item.id === id);
+    const files = pinnedFiles(entry);
+    assert.equal(verifyEntry(entry, files), true);
+    assert.throws(() => verifyEntry({ ...entry, host: { ...entry.host, features: [] } }, files));
+  }
+});

@@ -1,0 +1,24 @@
+{
+  "apiVersion": 1,
+  "id": "app.astermail.liquid-glass-light",
+  "version": "1.0.0",
+  "type": "theme",
+  "name": "Liquid Glass Light",
+  "files": [],
+  "permissions": [],
+  "palette": {
+    "base": "light",
+    "colors": {
+      "background": "#eef3fb",
+      "surface": "#f8faff",
+      "surfaceAlt": "#e7eefb",
+      "sidebar": "#edf3fc",
+      "text": "#13203f",
+      "mutedText": "#4c5b7a",
+      "border": "#c6d4ec",
+      "accent": "#1d4ed8",
+      "accentSurface": "#dbe7ff",
+      "onAccent": "#ffffff"
+    }
+  }
+}

@@ -72,7 +72,8 @@ Wildcard origins и перенос учётных данных Exchange запр
 
 Пакеты темы содержат один `module.json` с `type: "theme"` и [палитрой](sdk/theme.schema.json).
 Поля `files` и `permissions` оставьте пустыми. Для записи каталога укажите
-`appearance.palette` в `host.features`. Пример — [Northern Tide](../northern-tide/README.md).
+`appearance.palette` в `host.features`. Пример — [Northern Tide](../northern-tide/README.md),
+светлая и тёмная «стеклянные» пары — [Liquid Glass Light](../liquid-glass-light/README.md) и [Liquid Glass Dark](../liquid-glass-dark/README.md).
 
 ## Оформление и доступность
 

@@ -1,0 +1,24 @@
+{
+  "apiVersion": 1,
+  "id": "app.astermail.liquid-glass-dark",
+  "version": "1.0.0",
+  "type": "theme",
+  "name": "Liquid Glass Dark",
+  "files": [],
+  "permissions": [],
+  "palette": {
+    "base": "dark",
+    "colors": {
+      "background": "#0b1020",
+      "surface": "#141c30",
+      "surfaceAlt": "#1b2540",
+      "sidebar": "#101829",
+      "text": "#eef4ff",
+      "mutedText": "#a8b8d8",
+      "border": "#3b4d70",
+      "accent": "#6cc0ff",
+      "accentSurface": "#1e3558",
+      "onAccent": "#06131f"
+    }
+  }
+}

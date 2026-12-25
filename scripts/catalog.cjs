@@ -4,8 +4,8 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
-const permissionNames = ['ui', 'storage', 'network', 'calendar.read', 'meeting.draft', 'events', 'meeting.launch', 'auth.session'];
-const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations', 'appearance.palette'];
+const permissionNames = ['ui', 'storage', 'network', 'calendar.read', 'meeting.draft', 'events', 'meeting.launch', 'auth.session', 'notifications'];
+const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations', 'appearance.palette', 'day.views', 'notifications.show', 'network.basic-auth'];
 function fail() { throw new Error('Invalid catalog or pinned package mismatch'); }
 function keys(value, allowed, required = allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key)) || required.some(key => !Object.hasOwn(value, key))) fail();
@@ -30,6 +30,7 @@ function validateCatalog(catalog) {
     keys(entry.host, ['apiVersion', 'features']);
     if (entry.host.apiVersion !== 1) fail(); list(entry.host.features, 8, item => featureNames.includes(item));
     if ((entry.networkOrigins.length || entry.networkHeaders.length) && !entry.permissions.includes('network')) fail();
+    if (entry.permissions.includes('notifications') && !entry.host.features.includes('notifications.show')) fail();
     if (entry.optionalOrigins !== undefined) {
       list(entry.optionalOrigins, 8, rule => rule && typeof rule.domain === 'string' && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(rule.domain) && typeof rule.includeSubdomains === 'boolean' && Object.keys(rule).every(key => ['domain', 'includeSubdomains'].includes(key)));
       if (!entry.permissions.includes('network') || !entry.host.features.includes('network.origin-grants')) fail();

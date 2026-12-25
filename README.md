@@ -14,6 +14,7 @@ SDK и документацию для разработчиков. Здесь ж
 | Модуль | Возможности | Документация |
 | --- | --- | --- |
 | Контур.Толк | Создание комнат, корпоративный вход, настройка сервера и открытие встреч в десктопном приложении | [ktalk](ktalk/README.md) |
+| Jira · спринт | Активный спринт, темп по сторипоинтам и напоминания в «Вашем дне» | [Jira](jira/README.md) |
 | Northern Tide | Тёмная палитра с бирюзовым акцентом | [Northern Tide](northern-tide/README.md) |
 | Liquid Glass Light | Светлая «стеклянная» палитра с синим акцентом | [Liquid Glass Light](liquid-glass-light/README.md) |
 | Liquid Glass Dark | Тёмная «стеклянная» палитра с голубым акцентом | [Liquid Glass Dark](liquid-glass-dark/README.md) |

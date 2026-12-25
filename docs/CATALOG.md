@@ -33,7 +33,9 @@
 Это вымышленный пример, не запись для установки. Для пакетов с расширениями
 добавляются точные декларации `meetingLinks` и `authentication`. Поле `host.features`
 задаёт требуемые возможности клиента: `meeting.launch`, `auth.session`,
-`rpc.error-details`, `network.origin-grants`, `auth.start-origin`. Клиент должен отказать при отсутствии или неизвестном значении
+`rpc.error-details`, `network.origin-grants`, `auth.start-origin`,
+`settings.migrations`, `appearance.palette`, `day.views`, `notifications.show`,
+`network.basic-auth`. Клиент должен отказать при отсутствии или неизвестном значении
 требования; API version `1` сам по себе не подтверждает наличие расширений.
 
 `npm run check:catalog` проверяет запись по локально доступному pinned Git commit;

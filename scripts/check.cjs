@@ -12,10 +12,12 @@ function check(directory) {
   }
 }
 check(root);
-const definition = require('../ktalk/module.json');
-for (const file of definition.files) if (!fs.statSync(path.join(root, 'ktalk', file)).isFile()) throw new Error(`Missing resource: ${file}`);
-if (process.env.ASTER_MAIL_HOST) {
-  const { readPackage } = require(path.join(path.resolve(process.env.ASTER_MAIL_HOST), 'desktop/modules.cjs'));
-  readPackage(path.join(root, 'ktalk')).then(bundle => console.log(`SDK accepted ${bundle.manifest.id}: ${bundle.digest}`), error => { console.error(error.message); process.exitCode = 1; });
+for (const name of ['ktalk', 'jira']) {
+  const definition = require(`../${name}/module.json`);
+  for (const file of definition.files) if (!fs.statSync(path.join(root, name, file)).isFile()) throw new Error(`Missing resource: ${file}`);
+  if (process.env.ASTER_MAIL_HOST) {
+    const { readPackage } = require(path.join(path.resolve(process.env.ASTER_MAIL_HOST), 'desktop/modules.cjs'));
+    readPackage(path.join(root, name)).then(bundle => console.log(`SDK accepted ${bundle.manifest.id}: ${bundle.digest}`), error => { console.error(error.message); process.exitCode = 1; });
+  }
 }
 console.log('Syntax, JSON and package resources checked.');

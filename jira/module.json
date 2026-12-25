@@ -1,0 +1,83 @@
+{
+  "apiVersion": 1,
+  "id": "app.astermail.jira",
+  "version": "0.1.0",
+  "type": "integration",
+  "name": "Jira · спринт",
+  "main": "main.js",
+  "permissions": [
+    "ui",
+    "storage",
+    "network",
+    "notifications"
+  ],
+  "networkOrigins": [],
+  "optionalOrigins": [
+    {
+      "domain": "atlassian.net",
+      "includeSubdomains": true
+    }
+  ],
+  "commands": [
+    {
+      "id": "settings",
+      "title": "Settings",
+      "slot": "internal"
+    },
+    {
+      "id": "save",
+      "title": "Save settings",
+      "slot": "internal"
+    },
+    {
+      "id": "clear-token",
+      "title": "Clear token",
+      "slot": "internal"
+    },
+    {
+      "id": "reset",
+      "title": "Reset settings",
+      "slot": "internal"
+    },
+    {
+      "id": "refresh",
+      "title": "Refresh sprint",
+      "slot": "internal"
+    },
+    {
+      "id": "approve-server",
+      "title": "Jira: разрешить сервер",
+      "slot": "topbar"
+    }
+  ],
+  "views": [
+    {
+      "id": "panel",
+      "title": "Jira · спринт",
+      "file": "panel.html",
+      "slot": "panel",
+      "height": 500
+    },
+    {
+      "id": "day",
+      "title": "Jira · спринт",
+      "file": "day.html",
+      "slot": "day",
+      "height": 380
+    }
+  ],
+  "files": [
+    "main.js",
+    "core.js",
+    "i18n.js",
+    "panel.html",
+    "panel.js",
+    "panel.css",
+    "day.html",
+    "day.js",
+    "day.css",
+    "LICENSE",
+    "README.md"
+  ],
+  "settingsVersion": 1
+}

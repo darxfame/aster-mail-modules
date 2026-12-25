@@ -56,7 +56,8 @@
           "meeting.draft",
           "events",
           "meeting.launch",
-          "auth.session"
+          "auth.session",
+          "notifications"
         ]
       }
     },
@@ -139,7 +140,8 @@
           "slot": {
             "enum": [
               "panel",
-              "meeting.create"
+              "meeting.create",
+              "day"
             ]
           },
           "height": {

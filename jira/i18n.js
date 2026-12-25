@@ -1,0 +1,146 @@
+import { cleanText, formatPoints } from './core.js';
+
+const en = {
+  'Настройки Jira': 'Jira settings',
+  'Спринт Jira, темп по сторипоинтам и уведомления о переносе задач': 'Jira sprint, story-point pace and move-out notifications',
+  'Подключение к Jira Cloud': 'Jira Cloud connection',
+  'Адрес сайта': 'Site address',
+  'Электронная почта аккаунта Atlassian': 'Atlassian account email',
+  'API-токен': 'API token',
+  'Токен хранится защищённо в Aster Mail. Создайте его в профиле Atlassian: «Настройки» → «Безопасность» → «API-токены».': 'The token is stored securely by Aster Mail. Create it in your Atlassian profile: Settings → Security → API tokens.',
+  'Токен сохранён. Оставьте поле пустым, чтобы сохранить его для этого же сервера.': 'Token saved. Leave the field blank to keep it for the same server.',
+  'Для нового сервера нужен отдельный API-токен.': 'A new server needs its own API token.',
+  'Токен нужен для доступа к Jira.': 'A token is required to access Jira.',
+  'Номер доски': 'Board ID',
+  'Поле сторипоинтов': 'Story points field',
+  'Обычно это customfield_10016. ID поля можно посмотреть в настройках доски Jira.': 'Usually customfield_10016. You can find the field ID in Jira board settings.',
+  'Сторипоинтов в день': 'Story points per day',
+  'Показывать системные уведомления, когда задачи пора двигать': 'Show a system notification when issues should be moved',
+  'Сохранить настройки': 'Save settings',
+  'Проверить спринт': 'Check sprint',
+  'Удалить токен': 'Remove token',
+  'Сбросить настройки Jira': 'Reset Jira settings',
+  'Подтвердить сброс': 'Confirm reset',
+  'Будут удалены адрес сайта, почта, API-токен и параметры спринта. Задачи в Jira не изменятся.': 'This clears the site address, email, API token and sprint options. Jira issues are not changed.',
+  'Настройки Jira сохранены.': 'Jira settings saved.',
+  'Токен удалён.': 'Token removed.',
+  'Настройки Jira очищены.': 'Jira settings cleared.',
+  'Сервер Jira ожидает подтверждения. Нажмите «⋯» на верхней панели и выберите «Jira: разрешить сервер».': 'The Jira server is awaiting approval. Open «⋯» in the top bar and choose «Jira: разрешить сервер».',
+  'Спринт:': 'Sprint:',
+  'Задач в спринте:': 'Issues in sprint:',
+  'Показаны не все задачи спринта.': 'Not all sprint issues are shown.',
+  'Активный спринт не найден.': 'No active sprint found.',
+  'Работаем…': 'Working…',
+  'Сначала укажите адрес сайта, почту, токен и номер доски.': 'Enter the site address, email, token and board ID first.',
+  'Укажите сайт вида company.atlassian.net.': 'Enter a site like company.atlassian.net.',
+  'Укажите электронную почту аккаунта Atlassian.': 'Enter the Atlassian account email.',
+  'Укажите API-токен без пробелов.': 'Enter an API token without spaces.',
+  'Укажите номер доски положительным числом.': 'Enter the board ID as a positive number.',
+  'Укажите поле сторипоинтов, например customfield_10016.': 'Enter the story points field, for example customfield_10016.',
+  'Укажите число сторипоинтов в день больше нуля.': 'Enter story points per day greater than zero.',
+  'Подтвердите сброс настроек Jira.': 'Confirm resetting Jira settings.',
+  'Нет сервера, ожидающего подтверждения.': 'No server is awaiting approval.',
+  'Сервер Jira разрешён. Настройки сохранены.': 'Jira server approved. Settings saved.',
+  'Доступ к серверу Jira не разрешён. Настройки не изменены.': 'Access to the Jira server was not granted. Settings are unchanged.',
+  'Не удалось запросить доступ к серверу Jira.': 'Could not request access to the Jira server.',
+
+  'Сначала настройте Jira в разделе «Модули».': 'Set up Jira under Modules first.',
+  'Сервер Jira ожидает подтверждения на верхней панели: «⋯» → «Jira: разрешить сервер».': 'The Jira server awaits approval in the top bar: «⋯» → «Jira: разрешить сервер».',
+  'Доступ к серверу Jira не разрешён. Подтвердите сервер в настройках модуля и на верхней панели.': 'Access to the Jira server was not granted. Approve the server in the module settings and top bar.',
+  'Jira отклонила вход. Проверьте почту и API-токен.': 'Jira rejected sign-in. Check the email and API token.',
+  'Jira не нашла доску или спринт. Проверьте номер доски.': 'Jira did not find the board or sprint. Check the board ID.',
+  'Jira ограничила частоту запросов. Попробуйте позже.': 'Jira rate limit reached. Try later.',
+  'Jira вернула ошибку сервера. Попробуйте позже.': 'Jira returned a server error. Try later.',
+  'Jira отклонила запрос.': 'Jira rejected the request.',
+  'Нет ответа от Jira. Проверьте подключение.': 'No response from Jira. Check connectivity.',
+  'Jira вернула неожиданный ответ.': 'Jira returned an unexpected response.',
+  'Не удалось выполнить действие. Проверьте введённые данные и состояние модуля.': 'Action failed. Check the input and module status.',
+
+  'Спринт закрыт по сторипоинтам.': 'The sprint is complete by story points.',
+  'В спринте нет оценённых задач. Проверьте поле сторипоинтов в настройках модуля.': 'The sprint has no estimated issues. Check the story points field in module settings.',
+  'У спринта не указаны даты — темп рассчитать нельзя.': 'The sprint has no dates, so pace cannot be calculated.',
+  'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.': 'The sprint has not started. Sprint capacity: {capacity} SP.',
+  'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.': 'The sprint ended with {remaining} SP left. Move unfinished issues out.',
+  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays. Move out {excess} SP: {keys}.',
+  'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.': '{remaining} SP left, capacity is {capacity} SP over {days} workdays. There are not enough unstarted estimated issues to close the gap by moving them out.',
+  'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.': 'Pace is on track: {remaining} SP left, capacity is {capacity} SP over {days} workdays.',
+
+  'Jira: пора двигать задачи': 'Jira: time to move issues',
+  'Jira: спринт закрылся с остатком': 'Jira: sprint ended with work left',
+  'Спринт': 'Sprint',
+  '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP. Перенесите: {keys}.': '“{sprint}”: {remaining} SP left, {capacity} SP fits in {days} workdays. Move out: {keys}.',
+  '«{sprint}»: осталось {remaining} SP, рабочих дней не осталось. Невыполненные задачи пора перенести.': '“{sprint}”: {remaining} SP left, no workdays remain. Move unfinished issues out.',
+
+  'Обновить': 'Refresh',
+  'Задачи спринта': 'Sprint issues',
+  'Перенести из спринта': 'Move out of the sprint',
+  'Рабочих дней осталось': 'Workdays left',
+  'Ёмкость': 'Capacity',
+  'Выполнено {done} из {total} SP': 'Done {done} of {total} SP',
+  'Задач: {count}': 'Issues: {count}',
+  'Задачи без оценки: {count}': 'Unestimated issues: {count}',
+  'Jira · спринт': 'Jira · sprint',
+  'нет оценки': 'unestimated',
+  'Обновите спринт': 'Refresh sprint'
+};
+
+export const translator = language => value => language === 'en' ? en[value] || value : value;
+
+export function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(values, key) ? String(values[key]) : match);
+}
+
+export function errorText(result, tr) {
+  const codes = {
+    setup: 'Сначала настройте Jira в разделе «Модули».',
+    pending: 'Сервер Jira ожидает подтверждения на верхней панели: «⋯» → «Jira: разрешить сервер».',
+    approval: 'Доступ к серверу Jira не разрешён. Подтвердите сервер в настройках модуля и на верхней панели.',
+    auth: 'Jira отклонила вход. Проверьте почту и API-токен.',
+    notfound: 'Jira не нашла доску или спринт. Проверьте номер доски.',
+    rate: 'Jira ограничила частоту запросов. Попробуйте позже.',
+    server: 'Jira вернула ошибку сервера. Попробуйте позже.',
+    http: 'Jira отклонила запрос.',
+    network: 'Нет ответа от Jira. Проверьте подключение.',
+    'bad-response': 'Jira вернула неожиданный ответ.'
+  };
+  const text = tr(codes[result?.error] || 'Не удалось выполнить действие. Проверьте введённые данные и состояние модуля.');
+  const status = Number.isInteger(result?.status) && result.status >= 400 && result.status <= 599 ? ` HTTP ${result.status}.` : '';
+  return text + status;
+}
+
+export function paceText(analysis, tr) {
+  if (!analysis) return '';
+  const values = {
+    remaining: formatPoints(analysis.remainingPoints), capacity: formatPoints(analysis.capacity),
+    days: analysis.remainingWorkdays ?? 0, excess: formatPoints(analysis.excess),
+    keys: (analysis.suggestions || []).map(issue => `${issue.key} (${formatPoints(issue.points)})`).join(', ')
+  };
+  const keys = {
+    complete: 'Спринт закрыт по сторипоинтам.',
+    'no-points': 'В спринте нет оценённых задач. Проверьте поле сторипоинтов в настройках модуля.',
+    undated: 'У спринта не указаны даты — темп рассчитать нельзя.',
+    upcoming: 'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.',
+    overdue: 'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.',
+    move: 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.',
+    behind: 'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.',
+    'on-track': 'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.'
+  };
+  return fill(tr(keys[analysis.status] || keys.undated), values);
+}
+
+// Only status changes worth acting on produce a notification; the caller keeps the last shown signature.
+export function notificationFor(analysis, sprint, tr) {
+  if (!analysis || !['move', 'overdue'].includes(analysis.status)) return null;
+  const name = cleanText(sprint?.name, 120) || tr('Спринт');
+  const values = {
+    sprint: name, remaining: formatPoints(analysis.remainingPoints), capacity: formatPoints(analysis.capacity),
+    days: analysis.remainingWorkdays ?? 0, excess: formatPoints(analysis.excess),
+    keys: (analysis.suggestions || []).map(issue => `${issue.key} (${formatPoints(issue.points)})`).join(', ')
+  };
+  const title = cleanText(tr(analysis.status === 'move' ? 'Jira: пора двигать задачи' : 'Jira: спринт закрылся с остатком'), 120);
+  const body = cleanText(fill(tr(analysis.status === 'move'
+    ? '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP. Перенесите: {keys}.'
+    : '«{sprint}»: осталось {remaining} SP, рабочих дней не осталось. Невыполненные задачи пора перенести.'), values), 400);
+  const signature = [sprint?.id || '', analysis.status, analysis.excess, analysis.remainingPoints, ...(analysis.suggestions || []).map(issue => `${issue.key}:${issue.points}`)].join('|');
+  return { title, body, signature };
+}

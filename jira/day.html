@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Jira · спринт</title>
+  <link rel="stylesheet" href="day.css">
+</head>
+<body>
+  <main>
+    <header><h2 data-text>Jira · спринт</h2><button id="refresh" type="button" class="quiet" data-text>Обновить</button></header>
+    <p id="status" class="note" role="status" aria-live="polite"></p>
+    <div id="content" hidden>
+      <p id="sprint" class="sprint"></p>
+      <div class="progress-row">
+        <progress id="progress" max="1" value="0"></progress>
+        <span id="done-label"></span>
+      </div>
+      <dl class="metrics">
+        <div><dt data-text>Рабочих дней осталось</dt><dd id="days"></dd></div>
+        <div><dt data-text>Ёмкость</dt><dd id="capacity"></dd></div>
+        <div><dt data-text>Задач в спринте:</dt><dd id="count"></dd></div>
+      </dl>
+      <p id="pace" class="pace"></p>
+      <section id="moves" hidden>
+        <h3 data-text>Перенести из спринта</h3>
+        <ul id="move-list"></ul>
+      </section>
+      <section>
+        <h3 data-text>Задачи спринта</h3>
+        <ul id="issue-list"></ul>
+      </section>
+      <p id="truncated" class="note" hidden data-text>Показаны не все задачи спринта.</p>
+    </div>
+  </main>
+  <script type="module" src="day.js"></script>
+</body>
+</html>

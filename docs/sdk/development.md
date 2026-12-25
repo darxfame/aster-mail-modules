@@ -77,7 +77,8 @@ export async function activate(api) {
 | `ui.openView`, `{view}` | `ui` | Только объявленное представление своего пакета, во время пользовательской команды |
 | `storage.get`, `{}` | `storage` | JSON-состояние ТОЛЬКО своего модуля и текущего аккаунта |
 | `storage.set`, `value` | `storage` | Заменить всё своё JSON-состояние, до 16 КБ. Зашифрованное хранение host |
-| `network.request`, `{url, method?, body?, bearer?, headers?}` | `network` | HTTPS origin из manifest, методы GET/POST/PUT/PATCH/DELETE; JSON-ответ до 64 КиБ. Custom headers только объявленные `x-*`; optional Bearer задаёт Authorization |
+| `network.request`, `{url, method?, body?, bearer?, basic?, headers?}` | `network` | HTTPS origin из manifest, методы GET/POST/PUT/PATCH/DELETE; JSON-ответ до 64 КиБ. Custom headers только объявленные `x-*`; optional Bearer или Basic задаёт Authorization, но не одновременно |
+| `notifications.show`, `{title, body}` | `notifications` | Системное уведомление до 120 и 400 символов; host подавляет повторы и ограничивает частоту. При нажатии открывает «Ваш день» с модулем |
 | `calendar.list`, `{start,end}` | `calendar.read` | UTC instants, основной календарь, до 31 дня, ответ `{items,truncated,complete:false}`; до 200 элементов `{id,title,start,end,allDay}`. Полнота не подтверждается этим API |
 | `meeting.getDraft`, `{}` | `meeting.draft` | Snapshot открытой новой встречи в контексте команды. `{title,location,body,timeZone,start,end,truncated}`; UTC или `null` при неполном вводе |
 | `meeting.openDraft`, `patch` | `meeting.draft` | Открыть новую встречу с предложенными полями; только во время команды |
@@ -113,7 +114,7 @@ const unsubscribe = window.asterModule.onEvent(event => {
 
 Команды объявляются в manifest, включая `slot: "internal"`. Для операций над черновиком и открытия панелей вызывайте команду: она задаёт ограниченный контекст пользовательского действия. Прямой SDK-вызов из UI не создаёт такой контекст. Доступ к `window.aster`, DOM основного приложения, Electron, Node, файлам, cookies Exchange и произвольной сети отсутствует.
 
-Собственные настройки и рабочие панели могут быть несколькими `views`. Для внедрения части в форму новой встречи укажите `slot: "meeting.create"`. Host управляет clipping и масштабом; не делайте окна фиксированного desktop-размера, используйте адаптивные CSS, доступные подписи, клавиатуру и явное состояние ошибок. Не маскируйтесь под системные подтверждения Aster.
+Собственные настройки и рабочие панели могут быть несколькими `views`. Для внедрения части в форму новой встречи укажите `slot: "meeting.create"`, для карточки на экране «Ваш день» — `slot: "day"` (не более четырёх слотов, только в этом экране). Host управляет clipping и масштабом; не делайте окна фиксированного desktop-размера, используйте адаптивные CSS, доступные подписи, клавиатуру и явное состояние ошибок. Не маскируйтесь под системные подтверждения Aster.
 
 ## Правила внедрения
 

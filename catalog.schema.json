@@ -28,7 +28,7 @@
           }
         },
         "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "permissions": { "type": "array", "uniqueItems": true, "items": { "enum": ["ui", "storage", "network", "calendar.read", "meeting.draft", "events", "meeting.launch", "auth.session"] } },
+        "permissions": { "type": "array", "uniqueItems": true, "items": { "enum": ["ui", "storage", "network", "calendar.read", "meeting.draft", "events", "meeting.launch", "auth.session", "notifications"] } },
         "networkOrigins": { "$ref": "#/$defs/origins" },
         "networkHeaders": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^x-[a-z][a-z0-9-]{0,63}$" } },
         "optionalOrigins": { "type": "array", "maxItems": 8, "items": { "type": "object", "additionalProperties": false, "required": ["domain", "includeSubdomains"], "properties": { "domain": { "type": "string", "maxLength": 253 }, "includeSubdomains": { "type": "boolean" } } } },
@@ -58,7 +58,7 @@
           "type": "object", "additionalProperties": false, "required": ["apiVersion", "features"],
           "properties": {
             "apiVersion": { "const": 1 },
-            "features": { "type": "array", "uniqueItems": true, "maxItems": 8, "items": { "enum": ["meeting.launch", "auth.session", "auth.start-origin", "auth.identity-redirects", "rpc.error-details", "network.origin-grants", "settings.migrations", "appearance.palette"] } }
+            "features": { "type": "array", "uniqueItems": true, "maxItems": 8, "items": { "enum": ["meeting.launch", "auth.session", "auth.start-origin", "auth.identity-redirects", "rpc.error-details", "network.origin-grants", "settings.migrations", "appearance.palette", "day.views", "notifications.show", "network.basic-auth"] } }
           }
         }
       }

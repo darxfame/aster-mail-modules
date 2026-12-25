@@ -83,6 +83,42 @@
       }
     },
     {
+      "id": "app.astermail.jira",
+      "name": "Jira · спринт",
+      "version": "0.1.0",
+      "source": {
+        "repository": "https://github.com/darxfame/aster-mail-modules",
+        "commit": "c12fcd5281ad649980f0ffd5b61f1981d784325f",
+        "directory": "jira"
+      },
+      "sha256": "b18d1c464923ef60742e8b50c92591ab8abc3964ffcf9d5d62afff0520c0c920",
+      "permissions": [
+        "ui",
+        "storage",
+        "network",
+        "notifications"
+      ],
+      "networkOrigins": [],
+      "networkHeaders": [],
+      "optionalOrigins": [
+        {
+          "domain": "atlassian.net",
+          "includeSubdomains": true
+        }
+      ],
+      "host": {
+        "apiVersion": 1,
+        "features": [
+          "rpc.error-details",
+          "network.origin-grants",
+          "settings.migrations",
+          "day.views",
+          "notifications.show",
+          "network.basic-auth"
+        ]
+      }
+    },
+    {
       "id": "app.astermail.northern-tide",
       "name": "Northern Tide",
       "version": "1.0.0",

@@ -85,13 +85,13 @@
     {
       "id": "app.astermail.jira",
       "name": "Jira · спринт",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source": {
         "repository": "https://github.com/darxfame/aster-mail-modules",
-        "commit": "c12fcd5281ad649980f0ffd5b61f1981d784325f",
+        "commit": "5d56629557c9044a5f1f1051f44d1786f0a6617b",
         "directory": "jira"
       },
-      "sha256": "b18d1c464923ef60742e8b50c92591ab8abc3964ffcf9d5d62afff0520c0c920",
+      "sha256": "95ba163c31c4a6fb0a55f882eca53a46496d886d87f9c855a204728feb909c2e",
       "permissions": [
         "ui",
         "storage",
@@ -104,6 +104,10 @@
         {
           "domain": "atlassian.net",
           "includeSubdomains": true
+        },
+        {
+          "domain": "*",
+          "includeSubdomains": true
         }
       ],
       "host": {
@@ -114,7 +118,8 @@
           "settings.migrations",
           "day.views",
           "notifications.show",
-          "network.basic-auth"
+          "network.basic-auth",
+          "network.origin-grants-any"
         ]
       }
     },

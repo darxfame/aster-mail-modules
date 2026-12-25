@@ -42,7 +42,11 @@ async function fixture(network = () => ({}), initial = configured, options = {})
 test('settings are validated and normalized before any network request', async () => {
   for (const [input, code] of [
     [{ ...configured, server: 'http://fictional-team.atlassian.net' }, 'server'],
-    [{ ...configured, server: 'https://fictional-team.atlassian.net.evil.test' }, 'server'],
+    [{ ...configured, server: 'http://jira.example.net' }, 'server'],
+    [{ ...configured, server: 'https://jira' }, 'server'],
+    [{ ...configured, server: 'https://10.0.0.1' }, 'server'],
+    [{ ...configured, server: 'https://jira.example.net:8443' }, 'server'],
+    [{ ...configured, server: 'https://*.example.net' }, 'server'],
     [{ ...configured, server: 'https://user@fictional-team.atlassian.net' }, 'server'],
     [{ ...configured, server: 'https://fictional-team.atlassian.net/path' }, 'server'],
     [{ ...configured, email: 'not-an-email' }, 'email'],
@@ -107,6 +111,26 @@ test('refresh makes read-only Basic auth GETs, chooses the latest active sprint 
   assert.deepEqual(f.requests.map(request => [request.method, request.basic]), f.requests.map(() => ['GET', { username: configured.email, password: configured.token }]));
   assert.ok(f.requests.every(request => Object.keys(request).sort().join() === 'basic,method,url'));
   assert.doesNotMatch(JSON.stringify(result), /fictional-api-token/);
+});
+
+test('a self-hosted Jira server uses bearer auth and needs no Atlassian email', async () => {
+  const custom = { ...configured, server: 'https://jira.example.net', email: '' };
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    return issuesPage([issue('ABC-1', 3, 'new')]);
+  }, custom);
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined); assert.equal(result.sprint.id, '7');
+  assert.deepEqual(f.requests.map(request => [request.method, request.bearer]), f.requests.map(() => ['GET', configured.token]));
+  assert.ok(f.requests.every(request => Object.keys(request).sort().join() === 'bearer,method,url' && request.url.startsWith('https://jira.example.net/rest/agile/1.0/')));
+  const saved = await f.commands.save({ ...custom, email: 'ignored@example.test', token: '' });
+  assert.equal(saved.saved, true); assert.equal(f.state().email, '');
+  const cloud = await fixture(() => assert.fail('Save should not call Jira'));
+  assert.equal((await cloud.commands.save({ ...configured, email: '' })).error, 'email');
+  const { isCloudServer, serverOrigin } = await core;
+  assert.equal(serverOrigin('jira.example.net'), 'https://jira.example.net');
+  assert.equal(isCloudServer('https://jira.example.net'), false);
+  assert.equal(isCloudServer('https://fictional-team.atlassian.net'), true);
 });
 
 test('pagination stops at caps, flags truncation and deduplicates keys', async () => {
@@ -227,7 +251,7 @@ test('pace text and notifications are bounded and localized', async () => {
   const tr = translator('en');
   const tight = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z', name: 'Sprint\u0007‮ name' }, [{ key: 'B', summary: '', status: '', points: 20, category: 'new' }], '2026-12-23', 8);
   assert.equal(paceText(tight, tr), '20 SP left, capacity until the sprint end is 16 SP over 2 workdays. Move out 4 SP: B (20).');
-  assert.equal(errorText({ error: 'auth', status: 401 }, tr), 'Jira rejected sign-in. Check the email and API token. HTTP 401.');
+  assert.equal(errorText({ error: 'auth', status: 401 }, tr), 'Jira rejected sign-in. Check the token, and for Jira Cloud the email and API token. HTTP 401.');
   const { notificationFor } = await i18n;
   const note = notificationFor(tight, { id: '7', name: 'Sprint ' + 'x'.repeat(200) + '\n' }, tr);
   assert.ok(note.title.length <= 120); assert.ok(note.body.length <= 400); assert.doesNotMatch(note.body, /[\u0000-\u001f\u007f‪-‮⁦-⁩]/);

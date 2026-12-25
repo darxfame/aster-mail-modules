@@ -17,14 +17,22 @@ export function formatPoints(value) {
   return String(round2(Number(value) || 0));
 }
 
+// Same DNS-name rule as the host's wildcard optional origin, so any accepted address is also requestable.
+const dnsHost = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/;
+
 export function serverOrigin(value) {
   if (typeof value !== 'string' || value.length > 300 || /[\s\\]/.test(value)) throw new Error('server');
   const text = value.trim();
   let url;
   try { url = new URL(/^https:\/\//i.test(text) ? text : `https://${text}`); } catch { throw new Error('server'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash) throw new Error('server');
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$/i.test(url.hostname)) throw new Error('server');
+  if (!dnsHost.test(url.hostname)) throw new Error('server');
   return url.origin;
+}
+
+// Jira Cloud uses Basic auth with the Atlassian email; Jira Server and Data Center use a bearer PAT.
+export function isCloudServer(origin) {
+  try { return new URL(origin).hostname.endsWith('.atlassian.net'); } catch { return false; }
 }
 
 export function emailText(value) {

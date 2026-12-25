@@ -3,17 +3,23 @@ const $ = selector => document.querySelector(selector);
 const bridge = window.asterModule;
 let tr = value => value, state = {}, busy = false;
 const messages = {
-  server: 'Укажите сайт вида company.atlassian.net.',
+  server: 'Укажите сайт вида company.atlassian.net или jira.example.net.',
   email: 'Укажите электронную почту аккаунта Atlassian.',
-  token: 'Укажите API-токен без пробелов.',
+  token: 'Укажите токен без пробелов и двоеточий.',
   board: 'Укажите номер доски положительным числом.',
   field: 'Укажите поле сторипоинтов, например customfield_10016.',
   points: 'Укажите число сторипоинтов в день больше нуля.',
   confirm: 'Подтвердите сброс настроек Jira.',
   'no-pending': 'Нет сервера, ожидающего подтверждения.'
 };
+function cloudFromInput() {
+  const text = $('#server').value.trim();
+  if (!text) return true;
+  try { return new URL(/^https:\/\//i.test(text) ? text : `https://${text}`).hostname.endsWith('.atlassian.net'); } catch { return true; }
+}
 function render() {
   $('#pending').hidden = !state.pendingServer;
+  $('#email-row').hidden = !cloudFromInput();
   $('#token-hint').textContent = tr(state.hasToken ? 'Токен сохранён. Оставьте поле пустым, чтобы сохранить его для этого же сервера.' : 'Токен нужен для доступа к Jira.');
   $('#clear-token').disabled = !state.hasToken && !state.pendingServer;
 }
@@ -24,7 +30,9 @@ function fill() {
   $('#field').value = state.pointsField || '';
   $('#per-day').value = state.pointsPerDay ?? '';
   $('#notify').checked = state.notify !== false;
+  render();
 }
+$('#server').addEventListener('input', render);
 async function run(command, input, success) {
   if (busy) return;
   busy = true; $('main').setAttribute('aria-busy', 'true');

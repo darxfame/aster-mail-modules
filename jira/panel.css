@@ -1,5 +1,6 @@
 :root { color-scheme: light dark; --bg: #fff; --fg: #282637; --muted: #656a78; --line: #e7e5ed; --accent: #795ac1; --soft: #f6f3fb; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
 main { padding: 16px; max-width: 760px; margin: auto; }
 header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }

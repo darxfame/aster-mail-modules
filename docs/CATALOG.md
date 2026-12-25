@@ -35,7 +35,7 @@
 задаёт требуемые возможности клиента: `meeting.launch`, `auth.session`,
 `rpc.error-details`, `network.origin-grants`, `auth.start-origin`,
 `settings.migrations`, `appearance.palette`, `day.views`, `notifications.show`,
-`network.basic-auth`. Клиент должен отказать при отсутствии или неизвестном значении
+`network.basic-auth`, `network.origin-grants-any`. Клиент должен отказать при отсутствии или неизвестном значении
 требования; API version `1` сам по себе не подтверждает наличие расширений.
 
 `npm run check:catalog` проверяет запись по локально доступному pinned Git commit;
@@ -95,6 +95,9 @@ SHA-256 — не хеш архива GitHub, не хеш одного module.jso
 Поле `optionalOrigins` закрепляется рядом с остальными возможностями и должно
 в точности совпадать с manifest. Оно разрешает только запросить у пользователя
 доступ к точному HTTPS origin; не выдаёт доступ всему семейству автоматически.
+Правило `{domain:"*",includeSubdomains:true}` (feature `network.origin-grants-any`)
+позволяет запросить подтверждение любого публичного HTTPS-хоста с DNS-именем,
+например Jira Server на своём домене.
 Тип `authentication.type` для нового пакета — `browser-token` с явными capture
 и authorization из manifest; провайдерный адаптер в host не требуется.
 

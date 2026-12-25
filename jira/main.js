@@ -1,6 +1,6 @@
 import {
   DEFAULT_POINTS_FIELD, DEFAULT_POINTS_PER_DAY, MAX_ISSUES, PAGE_SIZE, MAX_PAGES,
-  serverOrigin, emailText, tokenText, boardId, pointsField, pointsPerDay,
+  serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay,
   selectSprint, normalizeIssue, analyze
 } from './core.js';
 import { translator, notificationFor } from './i18n.js';
@@ -49,7 +49,7 @@ export async function activate(api) {
     server: state.server, email: state.email, token: state.token, boardId: state.boardId,
     pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false
   });
-  const validStored = state => Boolean(state.server && state.email && state.token && state.boardId && state.pointsField && state.pointsPerDay);
+  const validStored = state => Boolean(state.server && state.token && state.boardId && state.pointsField && state.pointsPerDay && (!isCloudServer(state.server) || state.email));
 
   async function refreshSprint() {
     if (refreshing) return refreshing;
@@ -58,8 +58,8 @@ export async function activate(api) {
         const state = await read();
         if (pending) return { ...safe(state), error: 'pending' };
         if (!validStored(state)) return { ...safe(state), error: 'setup' };
-        const origin = state.server, auth = { username: state.email, password: state.token };
-        const get = url => api.call('network.request', { url, method: 'GET', basic: auth });
+        const origin = state.server, auth = isCloudServer(origin) ? { basic: { username: state.email, password: state.token } } : { bearer: state.token };
+        const get = url => api.call('network.request', { url, method: 'GET', ...auth });
         const context = await api.call('ui.context');
         const tr = translator(context.language);
         let board;
@@ -122,7 +122,7 @@ export async function activate(api) {
       let server, email, token, id, field, perDay;
       try {
         server = serverOrigin(input.server);
-        email = emailText(input.email);
+        email = isCloudServer(server) ? emailText(input.email) : '';
         id = boardId(input.boardId);
         field = pointsField(input.pointsField);
         perDay = pointsPerDay(input.pointsPerDay);

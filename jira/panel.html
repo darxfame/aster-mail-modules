@@ -10,13 +10,13 @@
   <main>
     <header><span class="mark" aria-hidden="true">J</span><div><h1 data-text>Настройки Jira</h1><p data-text>Спринт Jira, темп по сторипоинтам и уведомления о переносе задач</p></div></header>
     <p id="pending" class="note warning" hidden data-text>Сервер Jira ожидает подтверждения. Нажмите «⋯» на верхней панели и выберите «Jira: разрешить сервер».</p>
-    <details open><summary data-text>Подключение к Jira Cloud</summary>
+    <details open><summary data-text>Подключение к Jira</summary>
       <form id="settings">
         <label><span data-text>Адрес сайта</span><input id="server" name="server" placeholder="company.atlassian.net" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <label><span data-text>Электронная почта аккаунта Atlassian</span><input id="email" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <label><span data-text>API-токен</span><input id="token" name="token" type="password" maxlength="4096" autocomplete="off" spellcheck="false"></label>
+        <label id="email-row"><span data-text>Электронная почта аккаунта Atlassian</span><input id="email" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label><span data-text>API-токен или Personal Access Token</span><input id="token" name="token" type="password" maxlength="4096" autocomplete="off" spellcheck="false"></label>
         <p id="token-hint" class="note"></p>
-        <p class="note" data-text>Токен хранится защищённо в Aster Mail. Создайте его в профиле Atlassian: «Настройки» → «Безопасность» → «API-токены».</p>
+        <p class="note" data-text>Токен хранится защищённо в Aster Mail. Для Jira Cloud создайте API-токен в профиле Atlassian: «Настройки» → «Безопасность» → «API-токены». Для Jira Server или Data Center создайте Personal Access Token в профиле Jira.</p>
         <label><span data-text>Номер доски</span><input id="board" name="boardId" inputmode="numeric" autocomplete="off" placeholder="1"></label>
         <label><span data-text>Поле сторипоинтов</span><input id="field" name="pointsField" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="customfield_10016"></label>
         <p class="note" data-text>Обычно это customfield_10016. ID поля можно посмотреть в настройках доски Jira.</p>
@@ -26,7 +26,7 @@
       </form>
     </details>
     <div class="actions"><button id="clear-token" type="button" class="quiet" data-text>Удалить токен</button><button id="reset" type="button" class="quiet" data-text>Сбросить настройки Jira</button></div>
-    <p class="note" data-text>Будут удалены адрес сайта, почта, API-токен и параметры спринта. Задачи в Jira не изменятся.</p>
+    <p class="note" data-text>Будут удалены адрес сайта, почта, токен и параметры спринта. Задачи в Jira не изменятся.</p>
     <output id="status" role="status" aria-live="polite"></output>
   </main>
   <script type="module" src="panel.js"></script>

@@ -8,10 +8,9 @@
 </head>
 <body>
   <main>
-    <header><h2 data-text>Jira · спринт</h2><button id="refresh" type="button" class="quiet" data-text>Обновить</button></header>
+    <div class="top"><p id="sprint" class="sprint"></p><button id="refresh" type="button" class="quiet" data-text>Обновить</button></div>
     <p id="status" class="note" role="status" aria-live="polite"></p>
     <div id="content" hidden>
-      <p id="sprint" class="sprint"></p>
       <div class="progress-row">
         <progress id="progress" max="1" value="0"></progress>
         <span id="done-label"></span>
@@ -22,14 +21,7 @@
         <div><dt data-text>Задач в спринте:</dt><dd id="count"></dd></div>
       </dl>
       <p id="pace" class="pace"></p>
-      <section id="moves" hidden>
-        <h3 data-text>Перенести из спринта</h3>
-        <ul id="move-list"></ul>
-      </section>
-      <section>
-        <h3 data-text>Задачи спринта</h3>
-        <ul id="issue-list"></ul>
-      </section>
+      <ul id="issue-list"></ul>
       <p id="truncated" class="note" hidden data-text>Показаны не все задачи спринта.</p>
     </div>
   </main>

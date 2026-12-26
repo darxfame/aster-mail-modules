@@ -1,7 +1,7 @@
 import {
   DEFAULT_POINTS_FIELD, DEFAULT_POINTS_PER_DAY, MAX_ISSUES, PAGE_SIZE, MAX_PAGES,
   serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay,
-  selectSprint, normalizeIssue, analyze
+  selectSprint, normalizeIssue, normalizeProfile, sortIssues, analyze
 } from './core.js';
 import { translator, notificationFor } from './i18n.js';
 
@@ -72,12 +72,15 @@ export async function activate(api) {
           lastSignature = null;
           return { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, updatedAt: new Date().toISOString() };
         }
+        let profile = isCloudServer(origin) ? normalizeProfile({ emailAddress: state.email }) : null;
+        try { profile = normalizeProfile(await get(`${origin}/rest/api/2/myself`)) || profile; }
+        catch { /* Without a Jira profile, issues are sorted by status only. */ }
         let startAt = 0, pages = 0, truncated = false, total = null;
         const issues = [], seen = new Set();
         while (pages < MAX_PAGES && issues.length < MAX_ISSUES) {
           let page;
           try {
-            page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=summary,status,${encodeURIComponent(state.pointsField)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
+            page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=summary,status,assignee,${encodeURIComponent(state.pointsField)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
           } catch (error) { return { ...safe(state), ...mapError(error) }; }
           if (!page || !Array.isArray(page.issues)) return { ...safe(state), error: 'bad-response' };
           if (Number.isSafeInteger(page.total) && page.total >= 0) total = page.total;
@@ -93,7 +96,8 @@ export async function activate(api) {
           if (pages >= MAX_PAGES || issues.length >= MAX_ISSUES) { truncated = true; break; }
         }
         if (total !== null && total > issues.length) truncated = true;
-        const analysis = analyze(sprint, issues, todayIn(context.timeZone), state.pointsPerDay);
+        const ordered = sortIssues(issues, profile);
+        const analysis = analyze(sprint, ordered, todayIn(context.timeZone), state.pointsPerDay);
         if (state.notify !== false) {
           const note = notificationFor(analysis, sprint, tr);
           if (note) {
@@ -105,7 +109,7 @@ export async function activate(api) {
             }
           } else lastSignature = null;
         } else lastSignature = null;
-        return { ...safe(state), sprint, issues, analysis, truncated, updatedAt: new Date().toISOString() };
+        return { ...safe(state), sprint, issues: ordered, analysis, truncated, updatedAt: new Date().toISOString() };
       } finally { refreshing = null; }
     })();
     return refreshing;

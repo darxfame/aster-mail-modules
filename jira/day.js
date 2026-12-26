@@ -3,20 +3,21 @@ import { formatPoints, cleanText } from './core.js';
 const $ = selector => document.querySelector(selector);
 const bridge = window.asterModule;
 let tr = value => value, busy = false;
-function issueItem(issue, showStatus) {
+function issueItem(issue) {
   const item = document.createElement('li');
   const key = document.createElement('strong'); key.textContent = issue.key;
-  const text = document.createElement('span'); text.className = 'summary'; text.textContent = issue.summary ? ` ${issue.summary}` : '';
+  const text = document.createElement('span'); text.className = 'summary'; text.textContent = issue.summary || '';
+  text.title = issue.summary || '';
   const meta = document.createElement('span'); meta.className = 'meta';
   const points = issue.points == null ? tr('нет оценки') : `${formatPoints(issue.points)} SP`;
-  meta.textContent = ` ${showStatus && issue.status ? `${issue.status} · ` : ''}${points}`;
+  meta.textContent = `${issue.status ? `${issue.status} · ` : ''}${points}`;
   item.append(key, text, meta);
   return item;
 }
 function render(result) {
   const analysis = result?.analysis;
   $('#content').hidden = !result?.sprint;
-  if (!result?.sprint) { $('#status').textContent = tr('Активный спринт не найден.'); $('#status').classList.remove('error'); return; }
+  if (!result?.sprint) { $('#sprint').textContent = ''; $('#status').textContent = tr('Активный спринт не найден.'); $('#status').classList.remove('error'); return; }
   $('#status').textContent = ''; $('#status').classList.remove('error');
   const sprint = result.sprint;
   $('#sprint').textContent = [tr('Спринт:') + ' ' + cleanText(sprint.name, 120), [sprint.startDate, sprint.endDate].filter(Boolean).join(' — ')].filter(Boolean).join(' · ');
@@ -28,10 +29,7 @@ function render(result) {
   $('#capacity').textContent = analysis.capacity == null ? '—' : `${formatPoints(analysis.capacity)} SP`;
   $('#count').textContent = String(issues.length) + (analysis.missingPoints ? ` · ${fill(tr('Задачи без оценки: {count}'), { count: analysis.missingPoints })}` : '');
   $('#pace').textContent = paceText(analysis, tr);
-  const moves = Array.isArray(analysis.suggestions) ? analysis.suggestions : [];
-  $('#moves').hidden = !moves.length;
-  $('#move-list').replaceChildren(...moves.map(issue => issueItem(issue, false)));
-  $('#issue-list').replaceChildren(...issues.map(issue => issueItem(issue, true)));
+  $('#issue-list').replaceChildren(...issues.map(issueItem));
   $('#truncated').hidden = !result.truncated;
 }
 async function load() {
@@ -41,11 +39,11 @@ async function load() {
   try {
     const result = await bridge.command('refresh');
     if (result?.error) {
-      $('#content').hidden = true;
+      $('#content').hidden = true; $('#sprint').textContent = '';
       $('#status').textContent = errorText(result, tr); $('#status').classList.add('error');
     } else render(result);
   } catch {
-    $('#content').hidden = true;
+    $('#content').hidden = true; $('#sprint').textContent = '';
     $('#status').textContent = tr('Не удалось выполнить действие. Проверьте введённые данные и состояние модуля.'); $('#status').classList.add('error');
   } finally { busy = false; $('#refresh').disabled = false; }
 }

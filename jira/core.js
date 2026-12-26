@@ -123,6 +123,13 @@ export function normalizeIssue(raw, field) {
   const categoryObject = statusObject.statusCategory && typeof statusObject.statusCategory === 'object' && !Array.isArray(statusObject.statusCategory) ? statusObject.statusCategory : {};
   const categoryKey = typeof categoryObject.key === 'string' ? categoryObject.key : '';
   const category = ['done', 'new', 'indeterminate'].includes(categoryKey) ? categoryKey : 'unknown';
+  const person = fields.assignee && typeof fields.assignee === 'object' && !Array.isArray(fields.assignee) ? fields.assignee : null;
+  const assignee = person ? {
+    accountId: cleanText(person.accountId, 128),
+    name: cleanText(person.name, 128),
+    key: cleanText(person.key, 128),
+    emailAddress: cleanText(person.emailAddress, 254)
+  } : null;
   const value = fields[field];
   let points = null;
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10000) points = round2(value);
@@ -130,7 +137,30 @@ export function normalizeIssue(raw, field) {
     const parsed = Number(value.trim().replace(',', '.'));
     if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10000) points = round2(parsed);
   }
-  return { key, summary: cleanText(fields.summary, 160), status: cleanText(statusObject.name, 60), points, category };
+  return { key, summary: cleanText(fields.summary, 160), status: cleanText(statusObject.name, 60), points, category, assignee };
+}
+
+const PROFILE_FIELDS = ['accountId', 'name', 'key', 'emailAddress'];
+
+export function normalizeProfile(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const profile = {};
+  for (const field of PROFILE_FIELDS) {
+    const value = cleanText(raw[field], 254).toLowerCase();
+    if (value) profile[field] = value;
+  }
+  return Object.keys(profile).length ? profile : null;
+}
+
+export function sortIssues(issues, profile) {
+  const mine = issue => Boolean(profile && issue?.assignee) && PROFILE_FIELDS.some(field => {
+    const value = cleanText(issue.assignee[field], 254).toLowerCase();
+    return Boolean(value) && value === profile[field];
+  });
+  // Mine first, then other open work, then done; equal groups keep Jira board order (stable sort).
+  const group = issue => issue.category === 'done' ? 2 : mine(issue) ? 0 : 1;
+  const status = { indeterminate: 0, new: 1, unknown: 2, done: 3 };
+  return [...(issues || [])].sort((a, b) => group(a) - group(b) || (status[a.category] ?? 2) - (status[b.category] ?? 2));
 }
 
 export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) {

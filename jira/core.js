@@ -1,9 +1,9 @@
 export const DEFAULT_POINTS_FIELD = 'customfield_10016';
 export const DEFAULT_POINTS_PER_DAY = 8;
-// shortcut: response JSON is capped by the host at 64 KiB, raise caps when the host grows it
-export const MAX_ISSUES = 60;
-export const PAGE_SIZE = 20;
-export const MAX_PAGES = 3;
+// shortcut: response JSON is capped by the host at 64 KiB; main.js trims the payload to fit
+export const MAX_ISSUES = 200;
+export const PAGE_SIZE = 50;
+export const MAX_PAGES = 4;
 
 export function cleanText(value, max) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -128,7 +128,8 @@ export function normalizeIssue(raw, field) {
     accountId: cleanText(person.accountId, 128),
     name: cleanText(person.name, 128),
     key: cleanText(person.key, 128),
-    emailAddress: cleanText(person.emailAddress, 254)
+    emailAddress: cleanText(person.emailAddress, 254),
+    displayName: cleanText(person.displayName, 128)
   } : null;
   const value = fields[field];
   let points = null;
@@ -140,7 +141,7 @@ export function normalizeIssue(raw, field) {
   return { key, summary: cleanText(fields.summary, 160), status: cleanText(statusObject.name, 60), points, category, assignee };
 }
 
-const PROFILE_FIELDS = ['accountId', 'name', 'key', 'emailAddress'];
+const PROFILE_FIELDS = ['accountId', 'name', 'key', 'emailAddress', 'displayName'];
 
 export function normalizeProfile(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -157,8 +158,8 @@ export function sortIssues(issues, profile) {
     const value = cleanText(issue.assignee[field], 254).toLowerCase();
     return Boolean(value) && value === profile[field];
   });
-  // Mine first, then other open work, then done; equal groups keep Jira board order (stable sort).
-  const group = issue => issue.category === 'done' ? 2 : mine(issue) ? 0 : 1;
+  // Mine first, then other open work, then other done; equal groups keep Jira board order (stable sort).
+  const group = issue => mine(issue) ? 0 : issue.category === 'done' ? 2 : 1;
   const status = { indeterminate: 0, new: 1, unknown: 2, done: 3 };
   return [...(issues || [])].sort((a, b) => group(a) - group(b) || (status[a.category] ?? 2) - (status[b.category] ?? 2));
 }
@@ -175,7 +176,9 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
     else remainingPoints += issue.points;
   }
   totalPoints = round2(totalPoints); donePoints = round2(Math.min(donePoints, totalPoints)); remainingPoints = round2(Math.max(0, totalPoints - donePoints));
-  const base = { totalPoints, donePoints, remainingPoints, missingPoints };
+  // Fractional story points allow half-day capacity, so the check happens at mid-workday.
+  const halfDay = (issues || []).some(issue => issue && issue.category !== 'done' && issue.points != null && Math.abs(issue.points - Math.round(issue.points)) > 1e-9);
+  const base = { totalPoints, donePoints, remainingPoints, missingPoints, halfDay };
   if (totalPoints <= 0) return { ...base, status: 'no-points', suggestions: [] };
   if (remainingPoints <= 0) return { ...base, status: 'complete', suggestions: [] };
   const start = dateOnly(sprint?.startDate), end = dateOnly(sprint?.endDate);
@@ -186,13 +189,17 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
   if (day < start) { elapsedWorkdays = 0; remainingWorkdays = totalWorkdays; }
   else if (day > end) { elapsedWorkdays = totalWorkdays; remainingWorkdays = 0; }
   else { elapsedWorkdays = workdaysBetween(start, shiftDay(day, -1)); remainingWorkdays = workdaysBetween(day, end); }
-  const capacity = round2(remainingWorkdays * units);
+  const midday = halfDay && day >= start && day <= end && remainingWorkdays > 0;
+  const capacity = round2((midday ? remainingWorkdays - 0.5 : remainingWorkdays) * units);
   const expectedDone = round2(totalPoints * elapsedWorkdays / totalWorkdays);
   const excess = round2(Math.max(0, remainingPoints - capacity));
   const requiredPerDay = remainingWorkdays > 0 ? round2(remainingPoints / remainingWorkdays) : null;
-  const metrics = { ...base, totalWorkdays, elapsedWorkdays, remainingWorkdays, capacity, expectedDone, excess, requiredPerDay };
-  if (remainingWorkdays === 0) return { ...metrics, status: 'overdue', suggestions: [] };
+  const metrics = { ...base, midday, totalWorkdays, elapsedWorkdays, remainingWorkdays, capacity, expectedDone, excess, requiredPerDay };
   if (day < start) return { ...metrics, status: 'upcoming', suggestions: [] };
+  // No move recommendations or overdue reminders on weekends.
+  const weekday = new Date(utcMs(day)).getUTCDay();
+  if (weekday === 0 || weekday === 6) return { ...metrics, status: 'weekend', suggestions: [] };
+  if (remainingWorkdays === 0) return { ...metrics, status: 'overdue', suggestions: [] };
   if (excess > 0) {
     const suggestions = [];
     let covered = 0;

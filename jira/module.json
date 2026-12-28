@@ -1,7 +1,7 @@
 {
   "apiVersion": 1,
   "id": "app.astermail.jira",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "integration",
   "name": "Jira · спринт",
   "main": "main.js",

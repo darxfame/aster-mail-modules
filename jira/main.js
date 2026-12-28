@@ -6,13 +6,17 @@ import {
 import { translator, notificationFor } from './i18n.js';
 
 const POLL_MS = 5 * 60000;
+// shortcut: the host caps a module reply at 64 KiB, so the result leaves headroom for the envelope
+const RESPONSE_BUDGET = 60000;
+// shortcut: cache lives one minute in memory; upgrade only if views must open offline
+const CACHE_MS = 60000;
 
-function todayIn(timeZone) {
+function todayIn(timeZone, date = new Date()) {
   try {
-    const text = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const text = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
     if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
   } catch { /* Fall back to UTC. */ }
-  return new Date().toISOString().slice(0, 10);
+  return date.toISOString().slice(0, 10);
 }
 
 function mapError(error) {
@@ -27,13 +31,37 @@ function mapError(error) {
   return { error: 'http' };
 }
 
-export async function activate(api) {
+function detectPointsField(fields) {
+  if (!Array.isArray(fields)) return null;
+  const candidates = fields.filter(field => field && typeof field.id === 'string' && /^customfield_\d+$/.test(field.id) &&
+    typeof field.name === 'string' && /story\s*points?|story point estimate/i.test(field.name));
+  const best = candidates.find(field => /^story points?$/i.test(field.name.trim())) || candidates[0];
+  try { return best ? pointsField(best.id) : null; } catch { return null; }
+}
+
+function compactIssue(issue) {
+  return { key: issue.key, summary: issue.summary, status: issue.status, points: issue.points, category: issue.category };
+}
+
+function fitResult(result) {
+  const size = value => new TextEncoder().encode(JSON.stringify(value)).length;
+  const fitted = { ...result, issues: result.issues };
+  while (fitted.issues.length > 1 && size(fitted) > RESPONSE_BUDGET) {
+    fitted.issues = fitted.issues.slice(0, -1);
+    fitted.truncated = true;
+  }
+  return fitted;
+}
+
+export async function activate(api, options = {}) {
   const read = async () => (await api.call('storage.get')) || {};
   const write = value => api.call('storage.set', value);
+  const now = () => typeof options.now === 'function' ? options.now() : new Date();
   // Unapproved server settings live only in memory, so a token never reaches storage before the native grant.
   let pending = null;
   let lastSignature = null;
   let refreshing = null;
+  let cache = null;
 
   const safe = state => ({
     server: state.server || '',
@@ -51,53 +79,85 @@ export async function activate(api) {
   });
   const validStored = state => Boolean(state.server && state.token && state.boardId && state.pointsField && state.pointsPerDay && (!isCloudServer(state.server) || state.email));
 
-  async function refreshSprint() {
+  async function refreshSprint(input = {}) {
     if (refreshing) return refreshing;
     refreshing = (async () => {
       try {
         const state = await read();
-        if (pending) return { ...safe(state), error: 'pending' };
-        if (!validStored(state)) return { ...safe(state), error: 'setup' };
-        const origin = state.server, auth = isCloudServer(origin) ? { basic: { username: state.email, password: state.token } } : { bearer: state.token };
-        const get = url => api.call('network.request', { url, method: 'GET', ...auth });
+        if (pending) { cache = null; return { ...safe(state), error: 'pending' }; }
+        if (!validStored(state)) { cache = null; return { ...safe(state), error: 'setup' }; }
         const context = await api.call('ui.context');
         const tr = translator(context.language);
+        const stamp = now();
+        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, context.timeZone, context.language]);
+        if (!input?.force && cache && cache.key === key && stamp.getTime() >= cache.at && stamp.getTime() - cache.at < CACHE_MS) return cache.result;
+        cache = null;
+        const fail = value => { cache = null; return value; };
+        const origin = state.server, auth = isCloudServer(origin) ? { basic: { username: state.email, password: state.token } } : { bearer: state.token };
+        const get = url => api.call('network.request', { url, method: 'GET', ...auth });
         let board;
         try { board = await get(`${origin}/rest/agile/1.0/board/${state.boardId}/sprint?state=active`); }
-        catch (error) { return { ...safe(state), ...mapError(error) }; }
+        catch (error) { return fail({ ...safe(state), ...mapError(error) }); }
         const list = Array.isArray(board?.values) ? board.values : Array.isArray(board?.sprints) ? board.sprints : null;
-        if (!list) return { ...safe(state), error: 'bad-response' };
+        if (!list) return fail({ ...safe(state), error: 'bad-response' });
         const sprint = selectSprint(list);
         if (!sprint) {
           lastSignature = null;
-          return { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, updatedAt: new Date().toISOString() };
+          const empty = { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, total: 0, effectivePointsField: state.pointsField, updatedAt: stamp.toISOString() };
+          cache = { key, result: empty, at: now().getTime() };
+          return empty;
         }
         let profile = isCloudServer(origin) ? normalizeProfile({ emailAddress: state.email }) : null;
-        try { profile = normalizeProfile(await get(`${origin}/rest/api/2/myself`)) || profile; }
-        catch { /* Without a Jira profile, issues are sorted by status only. */ }
-        let startAt = 0, pages = 0, truncated = false, total = null;
-        const issues = [], seen = new Set();
-        while (pages < MAX_PAGES && issues.length < MAX_ISSUES) {
-          let page;
-          try {
-            page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=summary,status,assignee,${encodeURIComponent(state.pointsField)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
-          } catch (error) { return { ...safe(state), ...mapError(error) }; }
-          if (!page || !Array.isArray(page.issues)) return { ...safe(state), error: 'bad-response' };
-          if (Number.isSafeInteger(page.total) && page.total >= 0) total = page.total;
-          pages++;
-          for (const raw of page.issues) {
-            const issue = normalizeIssue(raw, state.pointsField);
-            if (!issue || seen.has(issue.key)) continue;
-            if (issues.length >= MAX_ISSUES) { truncated = true; break; }
-            seen.add(issue.key); issues.push(issue);
-          }
-          startAt += page.issues.length;
-          if (page.issues.length < PAGE_SIZE) break;
-          if (pages >= MAX_PAGES || issues.length >= MAX_ISSUES) { truncated = true; break; }
+        for (const version of ['2', '3']) {
+          try { profile = normalizeProfile(await get(`${origin}/rest/api/${version}/myself`)) || profile; break; }
+          catch { /* Without a Jira profile, issues are sorted by status only. */ }
         }
-        if (total !== null && total > issues.length) truncated = true;
-        const ordered = sortIssues(issues, profile);
-        const analysis = analyze(sprint, ordered, todayIn(context.timeZone), state.pointsPerDay);
+        const loadIssues = async field => {
+          let startAt = 0, pages = 0, truncated = false, total = null;
+          const issues = [], seen = new Set();
+          while (pages < MAX_PAGES && issues.length < MAX_ISSUES) {
+            let page;
+            try {
+              page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=summary,status,assignee,${encodeURIComponent(field)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
+            } catch (error) { return { error }; }
+            if (!page || !Array.isArray(page.issues)) return { bad: true };
+            if (Number.isSafeInteger(page.total) && page.total >= 0) total = page.total;
+            pages++;
+            for (const raw of page.issues) {
+              const issue = normalizeIssue(raw, field);
+              if (!issue || seen.has(issue.key)) continue;
+              if (issues.length >= MAX_ISSUES) { truncated = true; break; }
+              seen.add(issue.key); issues.push(issue);
+            }
+            startAt += page.issues.length;
+            if (page.issues.length < PAGE_SIZE) break;
+            if (pages >= MAX_PAGES || issues.length >= MAX_ISSUES) { truncated = true; break; }
+          }
+          if (total !== null && total > issues.length) truncated = true;
+          return { issues, total, truncated };
+        };
+        let field = state.pointsField;
+        let loaded = await loadIssues(field);
+        if (loaded.error) return fail({ ...safe(state), ...mapError(loaded.error) });
+        if (loaded.bad) return fail({ ...safe(state), error: 'bad-response' });
+        // A configured field that yields no estimates is usually the wrong custom field ID.
+        if (loaded.issues.length && loaded.issues.every(issue => issue.points == null)) {
+          let fields = null;
+          for (const version of ['2', '3']) {
+            try { fields = await get(`${origin}/rest/api/${version}/field`); break; }
+            catch { /* The field list is optional; keep the configured field on failure. */ }
+          }
+          const detected = detectPointsField(fields);
+          if (detected && detected !== field) {
+            const retry = await loadIssues(detected);
+            if (retry.error) return fail({ ...safe(state), ...mapError(retry.error) });
+            if (retry.bad) return fail({ ...safe(state), error: 'bad-response' });
+            field = detected;
+            loaded = retry;
+          }
+        }
+        const ordered = sortIssues(loaded.issues, profile);
+        const analysis = analyze(sprint, ordered, todayIn(context.timeZone, stamp), state.pointsPerDay);
         if (state.notify !== false) {
           const note = notificationFor(analysis, sprint, tr);
           if (note) {
@@ -109,14 +169,20 @@ export async function activate(api) {
             }
           } else lastSignature = null;
         } else lastSignature = null;
-        return { ...safe(state), sprint, issues: ordered, analysis, truncated, updatedAt: new Date().toISOString() };
+        const result = fitResult({
+          ...safe(state), sprint, issues: ordered.map(compactIssue), analysis,
+          truncated: loaded.truncated, total: loaded.total, effectivePointsField: field,
+          updatedAt: stamp.toISOString()
+        });
+        cache = { key, result, at: now().getTime() };
+        return result;
       } finally { refreshing = null; }
     })();
     return refreshing;
   }
 
   // shortcut: API 1 has no background scheduler, so reminders fire only while the module runtime is alive
-  const timer = setInterval(() => { refreshSprint().catch(() => {}); }, POLL_MS);
+  const timer = setInterval(() => { refreshSprint({ force: true }).catch(() => {}); }, POLL_MS);
   timer.unref?.();
 
   return { commands: {
@@ -138,10 +204,12 @@ export async function activate(api) {
       const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false };
       if (server !== state.server) {
         pending = next;
+        cache = null;
         return { ...safe(state), needsApproval: true, pendingServer: server };
       }
       pending = null;
       await write(stored(next));
+      cache = null;
       return { ...safe(next), saved: true };
     },
     'approve-server': async () => {
@@ -155,6 +223,7 @@ export async function activate(api) {
       if (!granted) return { ...safe(state), needsApproval: true, error: true, code: 'approval', message: tr('Доступ к серверу Jira не разрешён. Настройки не изменены.') };
       await write(stored(next));
       pending = null;
+      cache = null;
       return { ...safe(next), saved: true, message: tr('Сервер Jira разрешён. Настройки сохранены.') };
     },
     'clear-token': async () => {
@@ -162,11 +231,12 @@ export async function activate(api) {
       pending = null;
       const next = { ...state, token: '' };
       await write(stored(next));
+      cache = null;
       return safe(next);
     },
     reset: async input => {
       if (input?.confirm !== true) return { ...safe(await read()), error: 'confirm' };
-      pending = null; lastSignature = null;
+      pending = null; lastSignature = null; cache = null;
       await write({});
       return safe({});
     },

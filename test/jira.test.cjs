@@ -14,6 +14,7 @@ const configured = {
   notify: true
 };
 const sprint = { id: 7, state: 'active', name: 'Sprint 12', startDate: '2026-12-21T00:00:00.000Z', endDate: '2026-12-25T00:00:00.000Z' };
+const wednesday = () => new Date('2026-12-23T12:00:00.000Z');
 const issue = (key, points, category = 'new', summary = `Summary ${key}`, assignee = null) => ({
   key,
   fields: {
@@ -23,12 +24,7 @@ const issue = (key, points, category = 'new', summary = `Summary ${key}`, assign
     customfield_10016: points
   }
 });
-// The module reads the real date, so notification tests need a sprint that covers today.
-const sprintAroundToday = () => {
-  const day = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
-  return { ...sprint, startDate: new Date(day - 7 * 86400000).toISOString(), endDate: new Date(day + 7 * 86400000).toISOString() };
-};
-const issuesPage = (issues, total = issues.length) => ({ startAt: 0, maxResults: 20, total, issues });
+const issuesPage = (issues, total = issues.length) => ({ startAt: 0, maxResults: 50, total, issues });
 
 async function fixture(network = () => ({}), initial = configured, options = {}) {
   let stored = structuredClone(initial), writes = [], requests = [], notifications = [], grants = [];
@@ -41,7 +37,7 @@ async function fixture(network = () => ({}), initial = configured, options = {})
     if (method === 'ui.context') return { language: options.language || 'en', timeZone: options.timeZone || 'UTC', theme: 'light' };
     throw new Error(`Unexpected API: ${method}`);
   } };
-  const { commands } = await (await main).activate(api);
+  const { commands } = await (await main).activate(api, options.now ? { now: options.now } : {});
   return { commands, api, requests, writes, notifications, grants, state: () => structuredClone(stored), setNetwork(fn) { network = fn; } };
 }
 
@@ -102,19 +98,21 @@ test('same-server save keeps the stored token, another server requires a new one
   assert.equal(missing.error, 'token'); assert.equal(f.state().server, configured.server);
   const other = await f.commands.save({ ...configured, server: 'https://other-team.atlassian.net', token: 'other-fictional-token' });
   assert.equal(other.needsApproval, true); assert.equal(other.pendingServer, 'https://other-team.atlassian.net');
-  assert.equal(f.state().server, configured.server); assert.equal(f.state().token, configured.apiToken || configured.token);
+  assert.equal(f.state().server, configured.server); assert.equal(f.state().token, configured.token);
 });
 
 test('refresh makes read-only Basic auth GETs, chooses the latest active sprint and skips non-active entries', async () => {
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [{ ...sprint, id: 3, state: 'future', startDate: '2026-12-28T00:00:00.000Z' }, { ...sprint, id: 9, startDate: '2026-12-20T00:00:00.000Z' }, sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1', emailAddress: configured.email };
-    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,customfield_10016&startAt=0&maxResults=20$/);
+    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,customfield_10016&startAt=0&maxResults=50$/);
     return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'indeterminate', undefined, { accountId: 'fictional-acc-1' }), issue('ABC-3', 2, 'done')]);
   }, configured, { timeZone: 'UTC' });
   const result = await f.commands.refresh();
   assert.equal(result.error, undefined); assert.equal(result.sprint.id, '7'); assert.equal(result.issues.length, 3);
   assert.deepEqual(result.issues.map(item => item.key), ['ABC-2', 'ABC-1', 'ABC-3']);
+  assert.deepEqual(result.issues[0], { key: 'ABC-2', summary: 'Summary ABC-2', status: 'In Progress', points: 5, category: 'indeterminate' });
+  assert.equal(result.total, 3); assert.equal(result.truncated, false); assert.equal(result.effectivePointsField, 'customfield_10016');
   assert.equal(result.analysis.donePoints, 2); assert.equal(result.analysis.remainingPoints, 8); assert.equal(result.analysis.totalPoints, 10);
   assert.deepEqual(f.requests.map(request => [request.method, request.basic]), f.requests.map(() => ['GET', { username: configured.email, password: configured.token }]));
   assert.ok(f.requests.every(request => Object.keys(request).sort().join() === 'basic,method,url'));
@@ -142,20 +140,40 @@ test('a self-hosted Jira server uses bearer auth and needs no Atlassian email', 
   assert.equal(isCloudServer('https://fictional-team.atlassian.net'), true);
 });
 
-test('pagination stops at caps, flags truncation and deduplicates keys', async () => {
-  const first = Array.from({ length: 20 }, (_, i) => issue(`P-${i + 1}`, 1));
-  const second = Array.from({ length: 20 }, (_, i) => issue(`P-${i + 1 === 1 ? 2 : i + 21}`, 1));
-  const third = Array.from({ length: 20 }, (_, i) => issue(`P-${i + 41}`, 1));
+test('pagination follows 50-issue pages, stops at caps, flags truncation and deduplicates keys', async () => {
+  const first = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 1}`, 1));
+  const second = [issue('P-2', 1), ...Array.from({ length: 49 }, (_, i) => issue(`P-${i + 51}`, 1))];
+  const third = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 100}`, 1));
+  const fourth = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 150}`, 1));
+  const pages = { 0: first, 50: second, 100: third, 150: fourth };
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
-    if (input.url.includes('startAt=0&')) return issuesPage(first, 90);
-    if (input.url.includes('startAt=20&')) return issuesPage(second, 90);
-    assert.match(input.url, /startAt=40&/);
-    return issuesPage(third, 90);
+    const url = new URL(input.url);
+    assert.equal(url.searchParams.get('maxResults'), '50');
+    return issuesPage(pages[url.searchParams.get('startAt')], 250);
   });
   const result = await f.commands.refresh();
-  assert.equal(result.issues.length, 59); assert.equal(result.truncated, true); assert.equal(f.requests.length, 5);
+  assert.equal(result.issues.length, 199); assert.equal(result.total, 250); assert.equal(result.truncated, true);
+  assert.deepEqual(f.requests.filter(request => request.url.includes('/issue?')).map(request => new URL(request.url).searchParams.get('startAt')), ['0', '50', '100', '150']);
+  assert.equal(f.requests.length, 6);
+  assert.equal(new Set(result.issues.map(item => item.key)).size, 199);
+});
+
+test('large sprint payloads are trimmed to fit the host reply budget and still report total', async () => {
+  const big = Array.from({ length: 200 }, (_, i) => issue(`B-${i + 1}`, 1, 'new', 'Ж'.repeat(160)));
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    const startAt = Number(new URL(input.url).searchParams.get('startAt'));
+    return { startAt, maxResults: 50, total: 200, issues: big.slice(startAt, startAt + 50) };
+  });
+  const result = await f.commands.refresh();
+  const bytes = new TextEncoder().encode(JSON.stringify(result)).length;
+  assert.equal(result.error, undefined); assert.equal(result.total, 200); assert.equal(result.truncated, true);
+  assert.ok(result.issues.length > 0 && result.issues.length < 200);
+  assert.ok(bytes <= 60000);
+  assert.equal(result.issues[0].key, 'B-1');
 });
 
 test('no active sprint and malformed responses are reported without guessing', async () => {
@@ -189,52 +207,88 @@ test('HTTP, network and rejected-request failures map to safe codes', async () =
 });
 
 test('notifications fire once per recommendation signature and reset when pace returns', async () => {
-  const live = sprintAroundToday();
   const tight = { ...configured, pointsPerDay: 1 };
-  const network = items => input => input.url.endsWith('/sprint?state=active') ? { values: [live] } : issuesPage(items);
-  const f = await fixture(network([issue('ABC-1', 30, 'new'), issue('ABC-2', 2, 'done')]), tight);
+  const network = items => input => input.url.endsWith('/sprint?state=active') ? { values: [sprint] }
+    : input.url.endsWith('/rest/api/2/myself') ? { accountId: 'fictional-acc-1' } : issuesPage(items);
+  const f = await fixture(network([issue('ABC-1', 30, 'new'), issue('ABC-2', 2, 'done')]), tight, { now: wednesday });
   const first = await f.commands.refresh();
   assert.equal(first.analysis.status, 'move'); assert.equal(f.notifications.length, 1);
   assert.equal(f.notifications[0].title, 'Jira: time to move issues');
   assert.match(f.notifications[0].body, /Move out: ABC-1 \(30\)/);
   await f.commands.refresh(); assert.equal(f.notifications.length, 1);
+  await f.commands.refresh({ force: true }); assert.equal(f.notifications.length, 1);
   f.setNetwork(network([issue('ABC-1', 1, 'new')]));
-  await f.commands.refresh();
+  await f.commands.refresh({ force: true });
   f.setNetwork(network([issue('ABC-1', 30, 'new')]));
-  await f.commands.refresh(); assert.equal(f.notifications.length, 2);
-  const hidden = await fixture(network([issue('ABC-1', 30, 'new')]), { ...configured, pointsPerDay: 1, notify: false });
+  await f.commands.refresh({ force: true }); assert.equal(f.notifications.length, 2);
+  const hidden = await fixture(network([issue('ABC-1', 30, 'new')]), { ...configured, pointsPerDay: 1, notify: false }, { now: wednesday });
   await hidden.commands.refresh(); assert.equal(hidden.notifications.length, 0);
 });
 
 test('unshown notifications are retried on the next refresh and notification failures do not block refresh', async () => {
-  const live = sprintAroundToday();
-  const network = input => input.url.endsWith('/sprint?state=active') ? { values: [live] } : issuesPage([issue('ABC-1', 30, 'new')]);
-  const f = await fixture(network, { ...configured, pointsPerDay: 1 }, { notified: { shown: false } });
+  const network = input => input.url.endsWith('/sprint?state=active') ? { values: [sprint] }
+    : input.url.endsWith('/rest/api/2/myself') ? { accountId: 'fictional-acc-1' } : issuesPage([issue('ABC-1', 30, 'new')]);
+  const f = await fixture(network, { ...configured, pointsPerDay: 1 }, { notified: { shown: false }, now: wednesday });
   const first = await f.commands.refresh();
   assert.equal(first.analysis.status, 'move'); assert.equal(f.notifications.length, 1);
-  await f.commands.refresh(); assert.equal(f.notifications.length, 2);
-  const g = await fixture(network, { ...configured, pointsPerDay: 1 });
+  await f.commands.refresh({ force: true }); assert.equal(f.notifications.length, 2);
+  const g = await fixture(network, { ...configured, pointsPerDay: 1 }, { now: wednesday });
   const orig = g.api.call;
   g.api.call = async (method, input) => { if (method === 'notifications.show') throw new Error('denied'); return orig(method, input); };
   const result = await g.commands.refresh();
   assert.equal(result.analysis.status, 'move'); assert.equal(result.error, undefined);
 });
 
+test('refresh serves a one-minute memory cache, bypasses it on force and clears it on settings changes', async () => {
+  let clock = Date.parse('2026-12-23T12:00:00.000Z');
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    return issuesPage([issue('ABC-1', 30, 'new')]);
+  }, { ...configured, pointsPerDay: 1 }, { now: () => new Date(clock) });
+  const first = await f.commands.refresh();
+  const afterFirst = f.requests.length;
+  assert.equal(first.analysis.status, 'move'); assert.equal(f.notifications.length, 1); assert.ok(afterFirst > 0);
+  clock += 30000;
+  const cached = await f.commands.refresh();
+  assert.deepEqual(cached, first); assert.equal(f.requests.length, afterFirst); assert.equal(f.notifications.length, 1);
+  clock += 31000;
+  await f.commands.refresh();
+  const afterExpiry = f.requests.length;
+  assert.ok(afterExpiry > afterFirst); assert.equal(f.notifications.length, 1);
+  await f.commands.refresh({ force: true });
+  const afterForce = f.requests.length;
+  assert.ok(afterForce > afterExpiry);
+  await f.commands.save({ ...configured, pointsPerDay: 1 });
+  await f.commands.refresh();
+  assert.ok(f.requests.length > afterForce);
+  f.setNetwork(() => { throw { code: 'http-error', status: 500 }; });
+  assert.equal((await f.commands.refresh({ force: true })).error, 'server');
+  const afterError = f.requests.length;
+  f.setNetwork(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    return issuesPage([issue('ABC-1', 30, 'new')]);
+  });
+  assert.equal((await f.commands.refresh()).error, undefined);
+  assert.ok(f.requests.length > afterError);
+});
+
 test('issues and profile normalization tolerate missing and malformed fields', async () => {
   const { normalizeIssue, normalizeProfile } = await core;
   const parsed = normalizeIssue({ key: 'ABC-1', fields: { summary: 'Fix\nlogin', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, assignee: { accountId: ' acc-1 ', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test' }, customfield_10016: '5,5' } }, 'customfield_10016');
-  assert.deepEqual(parsed, { key: 'ABC-1', summary: 'Fix login', status: 'In Progress', points: 5.5, category: 'indeterminate', assignee: { accountId: 'acc-1', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test' } });
+  assert.deepEqual(parsed, { key: 'ABC-1', summary: 'Fix login', status: 'In Progress', points: 5.5, category: 'indeterminate', assignee: { accountId: 'acc-1', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test', displayName: '' } });
   assert.equal(normalizeIssue({ key: 'ABC-2', fields: { assignee: 'nobody', status: { statusCategory: { key: 'weird' } } } }, 'customfield_10016').assignee, null);
   assert.equal(normalizeIssue({ key: 'ABC-3', fields: { assignee: ['acc-1'] } }, 'customfield_10016').assignee, null);
   assert.equal(normalizeIssue({ key: 'ABC-4', fields: { status: { statusCategory: { key: 'weird' } } } }, 'customfield_10016').category, 'unknown');
-  assert.deepEqual(normalizeProfile({ accountId: ' Acc-1 ', emailAddress: ' Fictional@Example.test ', name: '', key: '   ' }), { accountId: 'acc-1', emailAddress: 'fictional@example.test' });
+  assert.deepEqual(normalizeProfile({ accountId: ' Acc-1 ', displayName: ' Fictional Me ', emailAddress: ' Fictional@Example.test ', name: '', key: '   ' }), { accountId: 'acc-1', emailAddress: 'fictional@example.test', displayName: 'fictional me' });
   for (const raw of [null, 'text', [], {}, { name: '  ' }]) assert.equal(normalizeProfile(raw), null);
 });
 
 test('sortIssues puts my issues first, then other open work, then done, keeping board order in each group', async () => {
   const { sortIssues } = await core;
   const mk = (key, category, assignee = null) => ({ key, category, assignee });
-  const profile = { accountId: 'acc-1', emailAddress: 'me@example.test', name: 'fictional-me', key: 'jira-user-1' };
+  const profile = { accountId: 'acc-1', emailAddress: 'me@example.test', name: 'fictional-me', key: 'jira-user-1', displayName: 'fictional me' };
   const list = [
     mk('D', 'done', { accountId: 'acc-1' }),
     mk('N1', 'new', { name: 'Fictional-Me' }),
@@ -243,34 +297,83 @@ test('sortIssues puts my issues first, then other open work, then done, keeping 
     mk('O1', 'indeterminate', { name: 'other' }),
     mk('U1', 'unknown'),
     mk('M3', 'done'),
-    mk('O2', 'indeterminate', { key: 'JIRA-USER-1' })
+    mk('O2', 'indeterminate', { displayName: 'Fictional Me' }),
+    mk('O3', 'indeterminate', { key: 'JIRA-USER-1' })
   ];
   const snapshot = structuredClone(list);
-  assert.deepEqual(sortIssues(list, profile).map(item => item.key), ['I1', 'O2', 'N1', 'N2', 'O1', 'U1', 'D', 'M3']);
+  assert.deepEqual(sortIssues(list, profile).map(item => item.key), ['I1', 'O2', 'O3', 'N1', 'N2', 'D', 'O1', 'U1', 'M3']);
   assert.deepEqual(list, snapshot);
-  assert.deepEqual(sortIssues(list, null).map(item => item.key), ['I1', 'O1', 'O2', 'N1', 'N2', 'U1', 'D', 'M3']);
-  assert.deepEqual(sortIssues(list, { key: 'absent' }).map(item => item.key), ['I1', 'O1', 'O2', 'N1', 'N2', 'U1', 'D', 'M3']);
+  assert.deepEqual(sortIssues(list, null).map(item => item.key), ['I1', 'O1', 'O2', 'O3', 'N1', 'N2', 'U1', 'D', 'M3']);
+  assert.deepEqual(sortIssues(list, { key: 'absent' }).map(item => item.key), ['I1', 'O1', 'O2', 'O3', 'N1', 'N2', 'U1', 'D', 'M3']);
 });
 
 test('refresh falls back when the Jira profile is unavailable', async () => {
   const cloud = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) throw { code: 'http-error', status: 403 };
-    return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'new', undefined, { emailAddress: configured.email })]);
+    if (input.url.endsWith('/rest/api/3/myself')) return { accountId: 'acc-9', displayName: 'Fictional Me' };
+    return issuesPage([issue('ABC-1', 3, 'new', undefined, { emailAddress: configured.email }), issue('ABC-2', 5, 'new'), issue('ABC-3', 1, 'new', undefined, { displayName: 'Fictional Me' })]);
   });
   const cloudResult = await cloud.commands.refresh();
   assert.equal(cloudResult.error, undefined);
-  // Cloud keeps the settings email as the profile, so the matching issue moves first.
-  assert.deepEqual(cloudResult.issues.map(item => item.key), ['ABC-2', 'ABC-1']);
+  assert.ok(cloud.requests.some(request => request.url.endsWith('/rest/api/3/myself')));
+  assert.deepEqual(cloudResult.issues.map(item => item.key), ['ABC-3', 'ABC-1', 'ABC-2']);
+  const emailOnly = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/myself')) throw { code: 'http-error', status: 403 };
+    return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'new', undefined, { emailAddress: configured.email })]);
+  });
+  const emailResult = await emailOnly.commands.refresh();
+  assert.equal(emailResult.error, undefined);
+  assert.equal(emailOnly.requests.filter(request => request.url.endsWith('/myself')).length, 2);
+  assert.deepEqual(emailResult.issues.map(item => item.key), ['ABC-2', 'ABC-1']);
   const server = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
-    if (input.url.endsWith('/rest/api/2/myself')) throw { code: 'http-error', status: 404 };
+    if (input.url.endsWith('/myself')) throw { code: 'http-error', status: 404 };
     return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'new', undefined, { emailAddress: configured.email }), issue('ABC-3', 1, 'indeterminate')]);
   }, { ...configured, server: 'https://jira.example.net', email: '' });
   const serverResult = await server.commands.refresh();
   assert.equal(serverResult.error, undefined);
   // A self-hosted server has no email fallback: without a profile only status order applies.
   assert.deepEqual(serverResult.issues.map(item => item.key), ['ABC-3', 'ABC-1', 'ABC-2']);
+});
+
+test('refresh detects the story points field when the configured field has no estimates', async () => {
+  const raw = (key, points, category = 'new') => {
+    const item = issue(key, undefined, category);
+    item.fields.customfield_10016 = points;
+    item.fields.customfield_99999 = null;
+    return item;
+  };
+  let fieldCalls = 0;
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    if (input.url.endsWith('/rest/api/2/field')) { fieldCalls++; return [{ id: 'customfield_99999', name: 'Other' }, { id: 'customfield_10016', name: 'Story Points' }]; }
+    if (input.url.includes('/issue?')) return issuesPage([raw('ABC-1', 3), raw('ABC-2', 5, 'indeterminate')]);
+    return {};
+  }, { ...configured, pointsField: 'customfield_99999' }, { now: wednesday });
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined); assert.equal(fieldCalls, 1);
+  assert.equal(result.effectivePointsField, 'customfield_10016'); assert.equal(result.pointsField, 'customfield_99999');
+  assert.equal(result.analysis.totalPoints, 8); assert.equal(f.state().pointsField, 'customfield_99999');
+  const issueRequests = f.requests.filter(request => request.url.includes('/issue?'));
+  assert.equal(issueRequests.length, 2);
+  assert.match(issueRequests[0].url, /customfield_99999/); assert.match(issueRequests[1].url, /customfield_10016/);
+
+  let fieldLookups = 0;
+  const g = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    if (input.url.includes('/field')) { fieldLookups++; if (input.url.endsWith('/rest/api/2/field')) throw { code: 'http-error', status: 404 }; return {}; }
+    if (input.url.includes('/issue?')) return issuesPage([issue('ABC-1', null)]);
+    return {};
+  }, configured, { now: wednesday });
+  const fallback = await g.commands.refresh();
+  assert.equal(fallback.error, undefined); assert.equal(fieldLookups, 2);
+  assert.equal(fallback.effectivePointsField, 'customfield_10016');
+  assert.equal(fallback.analysis.missingPoints, 1);
+  assert.equal(g.requests.filter(request => request.url.includes('/issue?')).length, 1);
 });
 
 test('clear-token, reset confirmation and pending cancellation never leak secrets', async () => {
@@ -310,17 +413,44 @@ test('workday math, sprint selection and pace analysis cover boundaries', async 
   assert.equal(analyze(sprint, [mk('B', 0, 'new')], '2026-12-23', 8).status, 'no-points');
   assert.equal(analyze({ ...sprint, startDate: '', endDate: '' }, [mk('B', 4, 'new')], '2026-12-23', 8).status, 'undated');
   assert.equal(analyze(sprint, [mk('A', 30, 'indeterminate'), mk('B', 8, 'done')], '2026-12-23', 8).status, 'behind');
+
+  const weekendSprint = { ...sprint, endDate: '2026-12-29T00:00:00.000Z' };
+  const saturday = analyze(weekendSprint, [mk('A', 30, 'new'), mk('B', 0.5, 'new')], '2026-12-26', 8);
+  assert.equal(saturday.status, 'weekend'); assert.deepEqual(saturday.suggestions, []); assert.equal(saturday.remainingWorkdays, 2);
+  assert.equal(saturday.halfDay, true); assert.equal(saturday.midday, true); assert.equal(saturday.capacity, 12);
+  assert.equal(analyze(weekendSprint, [mk('A', 30, 'new')], '2026-12-27', 8).status, 'weekend');
+
+  const shortSprint = { ...sprint, endDate: '2026-12-24T00:00:00.000Z' };
+  const fractional = analyze(shortSprint, [mk('A', 6, 'indeterminate'), mk('B', 1.5, 'new')], '2026-12-23', 4);
+  assert.equal(fractional.halfDay, true); assert.equal(fractional.midday, true);
+  assert.equal(fractional.remainingWorkdays, 2); assert.equal(fractional.capacity, 6); assert.equal(fractional.excess, 1.5);
+  assert.equal(fractional.status, 'move'); assert.deepEqual(fractional.suggestions.map(item => item.key), ['B']);
+  const whole = analyze(shortSprint, [mk('A', 6, 'indeterminate'), mk('B', 2, 'new')], '2026-12-23', 4);
+  assert.equal(whole.halfDay, false); assert.equal(whole.midday, false); assert.equal(whole.capacity, 8); assert.equal(whole.status, 'on-track');
+  const doneFraction = analyze(shortSprint, [mk('A', 6, 'indeterminate'), mk('B', 1.5, 'done')], '2026-12-23', 4);
+  assert.equal(doneFraction.halfDay, false); assert.equal(doneFraction.midday, false);
+  const before = analyze(shortSprint, [mk('A', 6, 'new'), mk('B', 1.5, 'new')], '2026-12-20', 4);
+  assert.equal(before.status, 'upcoming'); assert.equal(before.midday, false); assert.equal(before.capacity, 16);
 });
 
 test('pace text and notifications are bounded and localized', async () => {
-  const { translator, paceText, errorText } = await i18n;
+  const { translator, paceText, errorText, notificationFor } = await i18n;
   const { analyze } = await core;
   const tr = translator('en');
   const tight = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z', name: 'Sprint\u0007‮ name' }, [{ key: 'B', summary: '', status: '', points: 20, category: 'new' }], '2026-12-23', 8);
   assert.equal(paceText(tight, tr), '20 SP left, capacity until the sprint end is 16 SP over 2 workdays. Move out 4 SP: B (20).');
   assert.equal(errorText({ error: 'auth', status: 401 }, tr), 'Jira rejected sign-in. Check the token, and for Jira Cloud the email and API token. HTTP 401.');
-  const { notificationFor } = await i18n;
   const note = notificationFor(tight, { id: '7', name: 'Sprint ' + 'x'.repeat(200) + '\n' }, tr);
   assert.ok(note.title.length <= 120); assert.ok(note.body.length <= 400); assert.doesNotMatch(note.body, /[\u0000-\u001f\u007f‪-‮⁦-⁩]/);
   assert.equal(notificationFor({ status: 'on-track' }, sprint, tr), null);
+
+  const fractional = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z' }, [{ key: 'A', summary: '', status: '', points: 6, category: 'indeterminate' }, { key: 'B', summary: '', status: '', points: 1.5, category: 'new' }], '2026-12-23', 4);
+  assert.equal(paceText(fractional, tr), '7.5 SP left, capacity until the sprint end is 6 SP over 2 workdays counting half of today. Move out 1.5 SP by mid-workday: B (1.5).');
+  const middayNote = notificationFor(fractional, { id: '7', name: 'Sprint 12' }, tr);
+  assert.equal(middayNote.body, '“Sprint 12”: 7.5 SP left, 6 SP fits in 2 workdays counting half of today. Move out by mid-workday: B (1.5).');
+  assert.match(middayNote.signature, /\|midday\|/);
+
+  const weekend = analyze({ ...sprint, endDate: '2026-12-29T00:00:00Z' }, [{ key: 'A', summary: '', status: '', points: 30, category: 'new' }], '2026-12-26', 8);
+  assert.equal(paceText(weekend, tr), 'Today is a weekend day, so nothing needs to be moved. Workdays left in the sprint: 2.');
+  assert.equal(notificationFor(weekend, { id: '7', name: 'Sprint 12' }, tr), null);
 });

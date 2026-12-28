@@ -64,7 +64,7 @@ $('#settings').addEventListener('submit', async event => {
 $('#clear-token').addEventListener('click', async () => {
   await run('clear-token', {}, 'Токен удалён.'); $('#token').value = ''; fill();
 });
-$('#refresh').addEventListener('click', () => run('refresh', {}, result => result.sprint ? paceText(result.analysis, tr) : tr('Активный спринт не найден.')));
+$('#refresh').addEventListener('click', () => run('refresh', { force: true }, result => result.sprint ? paceText(result.analysis, tr) : tr('Активный спринт не найден.')));
 $('#reset').addEventListener('click', async () => {
   if ($('#reset').dataset.confirmed !== 'true') {
     $('#reset').dataset.confirmed = 'true'; $('#reset').textContent = tr('Подтвердить сброс');

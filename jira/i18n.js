@@ -62,6 +62,8 @@ const en = {
   'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.': 'The sprint has not started. Sprint capacity: {capacity} SP.',
   'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.': 'The sprint ended with {remaining} SP left. Move unfinished issues out.',
   'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays. Move out {excess} SP: {keys}.',
+  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Перенесите до середины рабочего дня задачи на {excess} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays counting half of today. Move out {excess} SP by mid-workday: {keys}.',
+  'Сегодня выходной — двигать задачи не нужно. Рабочих дней до конца спринта: {days}.': 'Today is a weekend day, so nothing needs to be moved. Workdays left in the sprint: {days}.',
   'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.': '{remaining} SP left, capacity is {capacity} SP over {days} workdays. There are not enough unstarted estimated issues to close the gap by moving them out.',
   'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.': 'Pace is on track: {remaining} SP left, capacity is {capacity} SP over {days} workdays.',
 
@@ -69,6 +71,7 @@ const en = {
   'Jira: спринт закрылся с остатком': 'Jira: sprint ended with work left',
   'Спринт': 'Sprint',
   '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP. Перенесите: {keys}.': '“{sprint}”: {remaining} SP left, {capacity} SP fits in {days} workdays. Move out: {keys}.',
+  '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP с учётом середины рабочего дня. Перенесите до середины рабочего дня: {keys}.': '“{sprint}”: {remaining} SP left, {capacity} SP fits in {days} workdays counting half of today. Move out by mid-workday: {keys}.',
   '«{sprint}»: осталось {remaining} SP, рабочих дней не осталось. Невыполненные задачи пора перенести.': '“{sprint}”: {remaining} SP left, no workdays remain. Move unfinished issues out.',
 
   'Обновить': 'Refresh',
@@ -81,7 +84,12 @@ const en = {
   'Задачи без оценки: {count}': 'Unestimated issues: {count}',
   'Jira · спринт': 'Jira · sprint',
   'нет оценки': 'unestimated',
-  'Обновите спринт': 'Refresh sprint'
+  'Обновите спринт': 'Refresh sprint',
+  'Открыть в Jira': 'Open in Jira',
+  'Без статуса': 'No status',
+  'Не удалось открыть задачу в браузере.': 'Could not open the issue in the browser.',
+  'Поле сторипоинтов определено автоматически: {field}.': 'Story points field detected automatically: {field}.',
+  'Показано {shown} из {total} задач спринта.': 'Showing {shown} of {total} sprint issues.'
 };
 
 export const translator = language => value => language === 'en' ? en[value] || value : value;
@@ -121,11 +129,14 @@ export function paceText(analysis, tr) {
     undated: 'У спринта не указаны даты — темп рассчитать нельзя.',
     upcoming: 'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.',
     overdue: 'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.',
+    weekend: 'Сегодня выходной — двигать задачи не нужно. Рабочих дней до конца спринта: {days}.',
     move: 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.',
+    'move-midday': 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Перенесите до середины рабочего дня задачи на {excess} SP: {keys}.',
     behind: 'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.',
     'on-track': 'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.'
   };
-  return fill(tr(keys[analysis.status] || keys.undated), values);
+  const key = analysis.status === 'move' && analysis.midday ? 'move-midday' : analysis.status;
+  return fill(tr(keys[key] || keys.undated), values);
 }
 
 // Only status changes worth acting on produce a notification; the caller keeps the last shown signature.
@@ -139,8 +150,10 @@ export function notificationFor(analysis, sprint, tr) {
   };
   const title = cleanText(tr(analysis.status === 'move' ? 'Jira: пора двигать задачи' : 'Jira: спринт закрылся с остатком'), 120);
   const body = cleanText(fill(tr(analysis.status === 'move'
-    ? '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP. Перенесите: {keys}.'
+    ? analysis.midday
+      ? '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP с учётом середины рабочего дня. Перенесите до середины рабочего дня: {keys}.'
+      : '«{sprint}»: осталось {remaining} SP, за {days} раб. дн. влезает {capacity} SP. Перенесите: {keys}.'
     : '«{sprint}»: осталось {remaining} SP, рабочих дней не осталось. Невыполненные задачи пора перенести.'), values), 400);
-  const signature = [sprint?.id || '', analysis.status, analysis.excess, analysis.remainingPoints, ...(analysis.suggestions || []).map(issue => `${issue.key}:${issue.points}`)].join('|');
+  const signature = [sprint?.id || '', analysis.status, analysis.midday ? 'midday' : '', analysis.excess, analysis.remainingPoints, ...(analysis.suggestions || []).map(issue => `${issue.key}:${issue.points}`)].join('|');
   return { title, body, signature };
 }

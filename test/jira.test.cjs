@@ -24,7 +24,7 @@ const issue = (key, points, category = 'new', summary = `Summary ${key}`, assign
     customfield_10016: points
   }
 });
-const issuesPage = (issues, total = issues.length) => ({ startAt: 0, maxResults: 50, total, issues });
+const issuesPage = (issues, total = issues.length, pageSize = 20) => ({ startAt: 0, maxResults: pageSize, total, issues });
 
 async function fixture(network = () => ({}), initial = configured, options = {}) {
   let stored = structuredClone(initial), writes = [], requests = [], notifications = [], grants = [];
@@ -105,7 +105,7 @@ test('refresh makes read-only Basic auth GETs, chooses the latest active sprint 
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [{ ...sprint, id: 3, state: 'future', startDate: '2026-12-28T00:00:00.000Z' }, { ...sprint, id: 9, startDate: '2026-12-20T00:00:00.000Z' }, sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1', emailAddress: configured.email };
-    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,customfield_10016&startAt=0&maxResults=50$/);
+    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,customfield_10016&startAt=0&maxResults=20$/);
     return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'indeterminate', undefined, { accountId: 'fictional-acc-1' }), issue('ABC-3', 2, 'done')]);
   }, configured, { timeZone: 'UTC' });
   const result = await f.commands.refresh();
@@ -140,24 +140,44 @@ test('a self-hosted Jira server uses bearer auth and needs no Atlassian email', 
   assert.equal(isCloudServer('https://fictional-team.atlassian.net'), true);
 });
 
-test('pagination follows 50-issue pages, stops at caps, flags truncation and deduplicates keys', async () => {
-  const first = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 1}`, 1));
-  const second = [issue('P-2', 1), ...Array.from({ length: 49 }, (_, i) => issue(`P-${i + 51}`, 1))];
-  const third = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 100}`, 1));
-  const fourth = Array.from({ length: 50 }, (_, i) => issue(`P-${i + 150}`, 1));
-  const pages = { 0: first, 50: second, 100: third, 150: fourth };
+test('pagination follows 20-issue pages, stops at caps, flags truncation and deduplicates keys', async () => {
+  // The second page repeats a key from the first, so ten pages yield 199 unique issues.
+  const page = start => Array.from({ length: 20 }, (_, i) => issue(start === 20 && i === 0 ? 'P-2' : `P-${start + i + 1}`, 1));
+  const pages = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [index * 20, page(index * 20)]));
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
     const url = new URL(input.url);
-    assert.equal(url.searchParams.get('maxResults'), '50');
+    assert.equal(url.searchParams.get('maxResults'), '20');
     return issuesPage(pages[url.searchParams.get('startAt')], 250);
   });
   const result = await f.commands.refresh();
   assert.equal(result.issues.length, 199); assert.equal(result.total, 250); assert.equal(result.truncated, true);
-  assert.deepEqual(f.requests.filter(request => request.url.includes('/issue?')).map(request => new URL(request.url).searchParams.get('startAt')), ['0', '50', '100', '150']);
-  assert.equal(f.requests.length, 6);
+  assert.deepEqual(f.requests.filter(request => request.url.includes('/issue?')).map(request => new URL(request.url).searchParams.get('startAt')), ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180']);
+  assert.equal(f.requests.length, 12);
   assert.equal(new Set(result.issues.map(item => item.key)).size, 199);
+});
+
+test('a 20-issue page with full status and assignee stays under the host 64 KiB reply cap', async () => {
+  const status = { self: 'https://fictional-team.atlassian.net/rest/api/2/status/3', description: '', iconUrl: 'https://fictional-team.atlassian.net/', name: 'In Progress', id: '3', statusCategory: { self: 'https://fictional-team.atlassian.net/rest/api/2/statuscategory/4', id: 4, key: 'indeterminate', colorName: 'yellow', name: 'In Progress' } };
+  const avatar = (id, size) => `https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/${id}/${size}.png`;
+  const assignee = { self: 'https://fictional-team.atlassian.net/rest/api/2/user?accountId=5b10a2844c20165700ede21g', accountId: '5b10a2844c20165700ede21g', avatarUrls: Object.fromEntries(['48x48', '24x24', '16x16', '32x32'].map(size => [size, avatar('5b10a2844c20165700ede21g', size)])), displayName: 'Fictional User', active: true, timeZone: 'Europe/Moscow', accountType: 'atlassian' };
+  const verbose = i => ({ expand: 'operations,versionedRepresentations,editmeta,changelog,renderedFields', id: String(10000 + i), self: `https://fictional-team.atlassian.net/rest/agile/1.0/issue/${10000 + i}`, key: `ABC-${i}`, fields: { summary: `Fictional task ${i} for the sprint board`, status, assignee, customfield_10016: 3 } });
+  let largest = 0;
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: '5b10a2844c20165700ede21g' };
+    const url = new URL(input.url);
+    const startAt = Number(url.searchParams.get('startAt'));
+    const body = JSON.stringify({ expand: 'names,schema', startAt, maxResults: Number(url.searchParams.get('maxResults')), total: 40, issues: Array.from({ length: Math.max(0, 40 - startAt) }, (_, i) => verbose(startAt + i + 1)) });
+    const bytes = Buffer.byteLength(body);
+    largest = Math.max(largest, bytes);
+    if (bytes > 65536) throw { code: 'network-unknown' };
+    return JSON.parse(body);
+  });
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined); assert.equal(result.issues.length, 40); assert.equal(result.truncated, false);
+  assert.ok(largest > 20000 && largest < 65536);
 });
 
 test('large sprint payloads are trimmed to fit the host reply budget and still report total', async () => {
@@ -166,7 +186,7 @@ test('large sprint payloads are trimmed to fit the host reply budget and still r
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
     const startAt = Number(new URL(input.url).searchParams.get('startAt'));
-    return { startAt, maxResults: 50, total: 200, issues: big.slice(startAt, startAt + 50) };
+    return { startAt, maxResults: 20, total: 200, issues: big.slice(startAt, startAt + 20) };
   });
   const result = await f.commands.refresh();
   const bytes = new TextEncoder().encode(JSON.stringify(result)).length;

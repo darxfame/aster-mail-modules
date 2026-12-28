@@ -1,9 +1,9 @@
 export const DEFAULT_POINTS_FIELD = 'customfield_10016';
 export const DEFAULT_POINTS_PER_DAY = 8;
-// shortcut: response JSON is capped by the host at 64 KiB; main.js trims the payload to fit
+// shortcut: the host drops any network reply over 64 KiB and reports it as a network error; 20 issues with full status and assignee stay near 26 KiB, upgrade to field trimming if a page grows
 export const MAX_ISSUES = 200;
-export const PAGE_SIZE = 50;
-export const MAX_PAGES = 4;
+export const PAGE_SIZE = 20;
+export const MAX_PAGES = 10;
 
 export function cleanText(value, max) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';

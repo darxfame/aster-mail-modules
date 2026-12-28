@@ -85,13 +85,13 @@
     {
       "id": "app.astermail.jira",
       "name": "Jira · спринт",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "source": {
         "repository": "https://github.com/darxfame/aster-mail-modules",
-        "commit": "3a523ed4d25354fcf4c8be91167b7484b86629f8",
+        "commit": "ed8476320ea9313084789dcd43611a72203dee0b",
         "directory": "jira"
       },
-      "sha256": "1bf903f97039695cef1b4ec6350ff1ca55f52e1b481765b6394e7f87864564fa",
+      "sha256": "d83b97953fe162f0377d9ac37c593043a0d670c01ddfe194f4021b551386fef1",
       "permissions": [
         "ui",
         "storage",

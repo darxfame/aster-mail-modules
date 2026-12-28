@@ -79,6 +79,7 @@ export async function activate(api) {
 | `storage.set`, `value` | `storage` | Заменить всё своё JSON-состояние, до 16 КБ. Зашифрованное хранение host |
 | `network.request`, `{url, method?, body?, bearer?, basic?, headers?}` | `network` | HTTPS origin из manifest, методы GET/POST/PUT/PATCH/DELETE; JSON-ответ до 64 КиБ. Custom headers только объявленные `x-*`; optional Bearer или Basic задаёт Authorization, но не одновременно |
 | `notifications.show`, `{title, body}` | `notifications` | Системное уведомление до 120 и 400 символов; host подавляет повторы и ограничивает частоту. При нажатии открывает «Ваш день» с модулем |
+| `mail.composeDraft`, `{to, subject, text}` | `mail.draft` | Открывает обычное окно нового письма с получателем, темой и текстом; модуль письмо не отправляет — отправляет пользователь вручную. Один корректный email, тема до 500 символов в одну строку, текст до 8000 символов; управляющие символы запрещены |
 | `calendar.list`, `{start,end}` | `calendar.read` | UTC instants, основной календарь, до 31 дня, ответ `{items,truncated,complete:false}`; до 200 элементов `{id,title,start,end,allDay}`. Полнота не подтверждается этим API |
 | `meeting.getDraft`, `{}` | `meeting.draft` | Snapshot открытой новой встречи в контексте команды. `{title,location,body,timeZone,start,end,truncated}`; UTC или `null` при неполном вводе |
 | `meeting.openDraft`, `patch` | `meeting.draft` | Открыть новую встречу с предложенными полями; только во время команды |

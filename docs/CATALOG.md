@@ -35,7 +35,7 @@
 задаёт требуемые возможности клиента: `meeting.launch`, `auth.session`,
 `rpc.error-details`, `network.origin-grants`, `auth.start-origin`,
 `settings.migrations`, `appearance.palette`, `day.views`, `notifications.show`,
-`network.basic-auth`, `network.origin-grants-any`. Клиент должен отказать при отсутствии или неизвестном значении
+`network.basic-auth`, `network.origin-grants-any`, `mail.draft`. Клиент должен отказать при отсутствии или неизвестном значении
 требования; API version `1` сам по себе не подтверждает наличие расширений.
 
 `npm run check:catalog` проверяет запись по локально доступному pinned Git commit;

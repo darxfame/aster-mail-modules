@@ -30,7 +30,6 @@ function fill() {
   $('#field').value = state.pointsField || '';
   $('#per-day').value = state.pointsPerDay ?? '';
   $('#notify').checked = state.notify !== false;
-  $('#only-mine').checked = state.onlyMine === true;
   render();
 }
 $('#server').addEventListener('input', render);
@@ -57,7 +56,7 @@ $('#settings').addEventListener('submit', async event => {
   event.preventDefault();
   const value = await run('save', {
     server: $('#server').value, email: $('#email').value, token: $('#token').value,
-    boardId: $('#board').value, pointsField: $('#field').value, pointsPerDay: $('#per-day').value, notify: $('#notify').checked, onlyMine: $('#only-mine').checked
+    boardId: $('#board').value, pointsField: $('#field').value, pointsPerDay: $('#per-day').value, notify: $('#notify').checked
   }, result => tr(result.needsApproval ? 'Сервер Jira ожидает подтверждения. Нажмите «⋯» на верхней панели и выберите «Jira: разрешить сервер».' : 'Настройки Jira сохранены.'));
   $('#token').value = '';
   if (value && !value.error) fill();

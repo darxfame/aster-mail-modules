@@ -1,13 +1,14 @@
 import {
   DEFAULT_POINTS_FIELD, DEFAULT_POINTS_PER_DAY, MAX_ISSUES, PAGE_SIZE, MAX_PAGES,
   serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay,
-  selectSprint, normalizeIssue, normalizeProfile, isMyIssue, sortIssues, analyze
+  selectSprint, normalizeIssue, normalizeProfile, sortIssues, analyze, riskOf, summarize, assigneeName, personCapacity
 } from './core.js';
 import { translator, notificationFor } from './i18n.js';
 
 const POLL_MS = 5 * 60000;
 // shortcut: the host caps a module reply at 64 KiB, so the result leaves headroom for the envelope
 const RESPONSE_BUDGET = 60000;
+const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority,labels,parent,components,subtasks,duedate,statuscategorychangedate,issuelinks';
 // shortcut: cache lives one minute in memory; upgrade only if views must open offline
 const CACHE_MS = 60000;
 
@@ -39,9 +40,18 @@ function detectPointsField(fields) {
   try { return best ? pointsField(best.id) : null; } catch { return null; }
 }
 
-function compactIssue(issue) {
-  return { key: issue.key, summary: issue.summary, status: issue.status, points: issue.points, category: issue.category };
+// Every field the day view filters or flags on; risk is relative to today, so it travels with the snapshot.
+function compactIssue(issue, today) {
+  const risk = riskOf(issue, today);
+  return {
+    key: issue.key, summary: issue.summary, status: issue.status, points: issue.points, category: issue.category,
+    type: issue.type, priority: issue.priority, labels: issue.labels, epic: issue.epic, components: issue.components,
+    assignee: issue.assignee ? assigneeName(issue.assignee) : '', due: issue.due, blocked: risk.blocked,
+    daysInStatus: risk.daysInStatus, stale: risk.stale, overdueDays: risk.overdueDays, overdue: risk.overdue,
+    subtasks: issue.subtasks
+  };
 }
+const EMPTY_SUMMARY = summarize([], '2000-01-01');
 
 function fitResult(result) {
   const size = value => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -70,14 +80,12 @@ export async function activate(api, options = {}) {
     pointsField: state.pointsField || DEFAULT_POINTS_FIELD,
     pointsPerDay: state.pointsPerDay ?? DEFAULT_POINTS_PER_DAY,
     notify: state.notify !== false,
-    onlyMine: state.onlyMine === true,
     hasToken: Boolean(state.token),
     pendingServer: pending?.server || ''
   });
   const stored = state => ({
     server: state.server, email: state.email, token: state.token, boardId: state.boardId,
-    pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false,
-    onlyMine: state.onlyMine === true
+    pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false
   });
   const validStored = state => Boolean(state.server && state.token && state.boardId && state.pointsField && state.pointsPerDay && (!isCloudServer(state.server) || state.email));
 
@@ -91,10 +99,11 @@ export async function activate(api, options = {}) {
         const context = await api.call('ui.context');
         const tr = translator(context.language);
         const stamp = now();
-        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, state.onlyMine === true, context.timeZone, context.language]);
+        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, context.timeZone, context.language]);
         if (!input?.force && cache && cache.key === key && stamp.getTime() >= cache.at && stamp.getTime() - cache.at < CACHE_MS) return cache.result;
         cache = null;
         const fail = value => { cache = null; return value; };
+        const summary = { team: [], unassigned: { open: 0, remaining: 0 }, structure: EMPTY_SUMMARY.structure, overdue: [] };
         const origin = state.server, auth = isCloudServer(origin) ? { basic: { username: state.email, password: state.token } } : { bearer: state.token };
         const get = url => api.call('network.request', { url, method: 'GET', ...auth });
         let board;
@@ -105,7 +114,7 @@ export async function activate(api, options = {}) {
         const sprint = selectSprint(list);
         if (!sprint) {
           lastSignature = null;
-          const empty = { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, total: 0, loadedTotal: 0, effectivePointsField: state.pointsField, onlyMine: false, updatedAt: stamp.toISOString() };
+          const empty = { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, total: 0, loadedTotal: 0, effectivePointsField: state.pointsField, ...summary, updatedAt: stamp.toISOString() };
           cache = { key, result: empty, at: now().getTime() };
           return empty;
         }
@@ -120,7 +129,7 @@ export async function activate(api, options = {}) {
           while (pages < MAX_PAGES && issues.length < MAX_ISSUES) {
             let page;
             try {
-              page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=summary,status,assignee,${encodeURIComponent(field)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
+              page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=${ISSUE_FIELDS},${encodeURIComponent(field)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
             } catch (error) { return { error }; }
             if (!page || !Array.isArray(page.issues)) return { bad: true };
             if (Number.isSafeInteger(page.total) && page.total >= 0) total = page.total;
@@ -158,10 +167,11 @@ export async function activate(api, options = {}) {
             loaded = retry;
           }
         }
-        // Keep teammates' issues in the total; the board, pace and notifications count only mine.
-        const visible = state.onlyMine === true && profile ? loaded.issues.filter(issue => isMyIssue(issue, profile)) : loaded.issues;
-        const ordered = sortIssues(visible, profile);
-        const analysis = analyze(sprint, ordered, todayIn(context.timeZone, stamp), state.pointsPerDay);
+        const today = todayIn(context.timeZone, stamp);
+        const ordered = sortIssues(loaded.issues, profile);
+        const analysis = analyze(sprint, ordered, today, state.pointsPerDay);
+        const team = summarize(ordered, today, personCapacity(analysis, state.pointsPerDay));
+        Object.assign(summary, { team: team.team, unassigned: team.unassigned, structure: team.structure, overdue: team.overdue });
         if (state.notify !== false) {
           const note = notificationFor(analysis, sprint, tr);
           if (note) {
@@ -174,9 +184,9 @@ export async function activate(api, options = {}) {
           } else lastSignature = null;
         } else lastSignature = null;
         const result = fitResult({
-          ...safe(state), sprint, issues: ordered.map(compactIssue), analysis,
+          ...safe(state), sprint, issues: ordered.map(issue => compactIssue(issue, today)), analysis, ...summary,
           truncated: loaded.truncated, total: loaded.total, loadedTotal: loaded.issues.length, effectivePointsField: field,
-          onlyMine: state.onlyMine === true && Boolean(profile), updatedAt: stamp.toISOString()
+          updatedAt: stamp.toISOString()
         });
         cache = { key, result, at: now().getTime() };
         return result;
@@ -205,7 +215,7 @@ export async function activate(api, options = {}) {
       if (provided) { try { token = tokenText(provided); } catch { return { ...safe(state), error: 'token' }; } }
       else if (state.server === server && state.token) token = state.token;
       else return { ...safe(state), error: 'token' };
-      const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false, onlyMine: input.onlyMine === true };
+      const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false };
       if (server !== state.server) {
         pending = next;
         cache = null;

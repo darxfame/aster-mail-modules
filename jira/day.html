@@ -22,7 +22,26 @@
       </dl>
       <p id="pace" class="pace"></p>
       <p id="field-note" class="note" hidden></p>
-      <div id="board" class="board"></div>
+      <div id="tabs" class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="board" data-text>Доска</button>
+        <button type="button" role="tab" data-tab="team" data-text>Команда</button>
+        <button type="button" role="tab" data-tab="structure" data-text>Структура</button>
+        <span id="filters" class="filters" hidden>
+          <select id="filter-assignee" data-label="Исполнитель" aria-label="Исполнитель"></select>
+          <select id="filter-status" data-label="Статус" aria-label="Статус"></select>
+          <select id="filter-type" data-label="Тип" aria-label="Тип"></select>
+          <select id="filter-priority" data-label="Приоритет" aria-label="Приоритет"></select>
+          <select id="filter-label" data-label="Метка" aria-label="Метка"></select>
+        </span>
+      </div>
+      <div id="panes" class="panes">
+        <div id="board" class="board"></div>
+        <div id="team" class="pane" role="tabpanel">
+          <section id="overdue" class="overdue" hidden></section>
+          <section id="workload"></section>
+        </div>
+        <div id="structure" class="pane" role="tabpanel"></div>
+      </div>
       <p id="truncated" class="note" hidden></p>
     </div>
   </main>

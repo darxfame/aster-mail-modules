@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --surface: #fff; --surface2: #f4f5f8; --text: #242933; --muted: #626a7c; --line: #24293312; --accent: #6c52c8; --accent-bg: #f0ebfc; --danger-text: #b03e3e; }
+:root { color-scheme: light dark; --surface: #fff; --surface2: #f4f5f8; --text: #242933; --muted: #626a7c; --line: #24293312; --accent: #6c52c8; --accent-bg: #f0ebfc; --danger-bg: #fdecec; --danger-line: #e6a6a6; --danger-text: #b03e3e; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
@@ -9,6 +9,7 @@ main { height: 100%; overflow: hidden; padding: 8px 12px; display: flex; flex-di
 button { font: inherit; font-size: 11px; font-weight: 550; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); cursor: pointer; flex: none; }
 button:hover { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
+select { font: inherit; font-size: 11px; max-width: 140px; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .note { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 5px 0 0; overflow-wrap: anywhere; flex: none; }
 .note:empty { display: none; }
@@ -22,7 +23,11 @@ progress { flex: 1; height: 8px; accent-color: var(--accent); }
 .metrics dt { color: var(--muted); font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; }
 .metrics dd { margin: 1px 0 0; font-size: 13px; line-height: 1.3; font-weight: 550; letter-spacing: -.2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pace { margin: 6px 0 0; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; flex: none; }
-.board { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 8px; margin-top: 8px; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; flex: none; }
+.tabs button[aria-selected="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.filters { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.panes { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 6px; }
+.board { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 8px; overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
 .column { flex: 0 0 172px; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; }
 .column header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 5px 8px; flex: none; }
 .column-name { min-width: 0; font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -33,6 +38,24 @@ progress { flex: 1; height: 8px; accent-color: var(--accent); }
 .card-key { color: var(--accent); font-size: 11px; font-weight: 600; }
 .card-summary { color: var(--muted); font-size: 11px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card-points { color: var(--muted); font-size: 10px; line-height: 1.4; white-space: nowrap; }
+.card-flags { display: flex; flex-wrap: wrap; gap: 3px; }
+.flag { font-size: 10px; line-height: 1.4; padding: 0 5px; border-radius: 6px; background: var(--surface2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.flag-urgent { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-text); }
+.pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.pane>section, .structure p { background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.pane h4 { margin: 0 0 4px; font-size: 11px; font-weight: 600; }
+.overdue { background: var(--danger-bg) !important; border-color: var(--danger-line) !important; }
+.overdue h4 { color: var(--danger-text); }
+.overdue-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); }
+.overdue-person:first-of-type { border-top: 0; }
+.person-name { font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
+.person-issues { grid-column: 1; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.overdue-person button { grid-column: 2; grid-row: 1 / span 2; }
+.person-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.person-row:first-of-type { border-top: 0; }
+.person-row .flags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px; }
+.person-meta { color: var(--muted); font-size: 10px; grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.structure p { margin: 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 body[data-theme="light"] { color-scheme: light; }
-body[data-theme="dark"] { color-scheme: dark; --surface: #292a2e; --surface2: #25262a; --text: #eceef2; --muted: #a3acbb; --line: #ffffff12; --accent: #bba4f4; --accent-bg: #413a55; --danger-text: #f0a1a1; }
-@media (prefers-color-scheme: dark) { body:not([data-theme="light"]) { color-scheme: dark; --surface: #292a2e; --surface2: #25262a; --text: #eceef2; --muted: #a3acbb; --line: #ffffff12; --accent: #bba4f4; --accent-bg: #413a55; --danger-text: #f0a1a1; } }
+body[data-theme="dark"] { color-scheme: dark; --surface: #292a2e; --surface2: #25262a; --text: #eceef2; --muted: #a3acbb; --line: #ffffff12; --accent: #bba4f4; --accent-bg: #413a55; --danger-bg: #3d2a2c; --danger-line: #7a4547; --danger-text: #f0a1a1; }
+@media (prefers-color-scheme: dark) { body:not([data-theme="light"]) { color-scheme: dark; --surface: #292a2e; --surface2: #25262a; --text: #eceef2; --muted: #a3acbb; --line: #ffffff12; --accent: #bba4f4; --accent-bg: #413a55; --danger-bg: #3d2a2c; --danger-line: #7a4547; --danger-text: #f0a1a1; } }

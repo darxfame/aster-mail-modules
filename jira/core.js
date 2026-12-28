@@ -4,6 +4,9 @@ export const DEFAULT_POINTS_PER_DAY = 8;
 export const MAX_ISSUES = 200;
 export const PAGE_SIZE = 20;
 export const MAX_PAGES = 10;
+// shortcut: a status is "stale" after this many calendar days without a status category change; upgrade to per-status limits if teams ask
+export const STALE_DAYS = 3;
+const MAX_PEOPLE = 30;
 
 export function cleanText(value, max) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -82,6 +85,7 @@ export function dateOnly(value) {
 const DAY_MS = 86400000;
 function utcMs(day) { return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))); }
 function shiftDay(day, delta) { return new Date(utcMs(day) + delta * DAY_MS).toISOString().slice(0, 10); }
+function daysBetween(from, to) { return Math.round((utcMs(to) - utcMs(from)) / DAY_MS); }
 
 export function workdaysBetween(from, to) {
   if (!dateOnly(from) || !dateOnly(to)) return 0;
@@ -138,7 +142,27 @@ export function normalizeIssue(raw, field) {
     const parsed = Number(value.trim().replace(',', '.'));
     if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 10000) points = round2(parsed);
   }
-  return { key, summary: cleanText(fields.summary, 160), status: cleanText(statusObject.name, 60), points, category, assignee };
+  const typeObject = fields.issuetype && typeof fields.issuetype === 'object' && !Array.isArray(fields.issuetype) ? fields.issuetype : {};
+  const priorityObject = fields.priority && typeof fields.priority === 'object' && !Array.isArray(fields.priority) ? fields.priority : {};
+  const labels = Array.isArray(fields.labels) ? fields.labels.map(label => cleanText(label, 40)).filter(Boolean).slice(0, 12) : [];
+  const parent = fields.parent && typeof fields.parent === 'object' && !Array.isArray(fields.parent) ? fields.parent : null;
+  const parentKey = parent ? cleanText(parent.key, 64) : '';
+  const epic = parent && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(parentKey) ? { key: parentKey, summary: cleanText(parent.fields?.summary, 120) } : null;
+  const components = Array.isArray(fields.components) ? fields.components.map(item => cleanText(item?.name, 60)).filter(Boolean).slice(0, 12) : [];
+  const subtasks = Array.isArray(fields.subtasks) ? fields.subtasks : [];
+  // A link of type "is blocked by" to an unfinished issue is the only dependency that blocks this one.
+  const blocked = Array.isArray(fields.issuelinks) && fields.issuelinks.some(link => {
+    if (!link || typeof link !== 'object' || Array.isArray(link)) return false;
+    const inward = typeof link.type?.inward === 'string' ? link.type.inward : '';
+    const other = link.inwardIssue && typeof link.inwardIssue === 'object' && !Array.isArray(link.inwardIssue) ? link.inwardIssue : null;
+    return Boolean(other) && /blocked by|блокиру/i.test(inward) && other.fields?.status?.statusCategory?.key !== 'done';
+  });
+  return {
+    key, summary: cleanText(fields.summary, 160), status: cleanText(statusObject.name, 60), points, category, assignee,
+    type: cleanText(typeObject.name, 60), priority: cleanText(priorityObject.name, 60), labels, epic, components,
+    due: dateOnly(fields.duedate), since: dateOnly(fields.statuscategorychangedate), blocked,
+    subtasks: { total: subtasks.length, done: subtasks.filter(sub => sub?.fields?.status?.statusCategory?.key === 'done').length }
+  };
 }
 
 const PROFILE_FIELDS = ['accountId', 'name', 'key', 'emailAddress', 'displayName'];
@@ -165,6 +189,11 @@ export function sortIssues(issues, profile) {
   const group = issue => isMyIssue(issue, profile) ? 0 : issue.category === 'done' ? 2 : 1;
   const status = { indeterminate: 0, new: 1, unknown: 2, done: 3 };
   return [...(issues || [])].sort((a, b) => group(a) - group(b) || (status[a.category] ?? 2) - (status[b.category] ?? 2));
+}
+
+// Load per day: what one person with the team's per-day points finishes or starts in the whole sprint.
+export function personCapacity(analysis, perDay = DEFAULT_POINTS_PER_DAY) {
+  return analysis?.totalWorkdays > 0 ? round2(analysis.totalWorkdays * pointsPerDay(perDay)) : pointsPerDay(perDay);
 }
 
 export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) {
@@ -217,4 +246,114 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
     return { ...metrics, status: 'behind', suggestions: [] };
   }
   return { ...metrics, status: 'on-track', suggestions: [] };
+}
+
+// Risk flags only apply to open issues: done work never needs a reminder.
+export function riskOf(issue, today, staleDays = STALE_DAYS) {
+  const day = dateOnly(today);
+  const open = issue.category !== 'done';
+  const daysInStatus = open && day && issue.since && day >= issue.since ? daysBetween(issue.since, day) : null;
+  const overdueDays = open && day && issue.due && day > issue.due ? daysBetween(issue.due, day) : 0;
+  return { daysInStatus, stale: daysInStatus != null && daysInStatus >= staleDays, overdueDays, overdue: overdueDays > 0, blocked: open && issue.blocked === true };
+}
+
+export const FILTER_FIELDS = ['assignee', 'status', 'type', 'priority', 'label'];
+// Values the day view filters by; a label is the raw Jira name, shown as-is.
+export function issueFacets(issue, tr) {
+  return {
+    assignee: cleanText(issue.assignee, 80),
+    status: cleanText(issue.status, 60) || tr('Без статуса'),
+    type: cleanText(issue.type, 60),
+    priority: cleanText(issue.priority, 60),
+    label: (issue.labels || []).map(label => cleanText(label, 40)).filter(Boolean)
+  };
+}
+export function issueMatches(issue, active, tr) {
+  const values = issueFacets(issue, tr);
+  return FILTER_FIELDS.every(name => !active[name] || [].concat(values[name]).includes(active[name]));
+}
+const validMail = value => typeof value === 'string' && /^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(value);
+export function assigneeName(assignee) {
+  return assignee ? cleanText(assignee.displayName || assignee.name || assignee.emailAddress, 80) : '';
+}
+function personOf(assignee) {
+  if (!assignee) return null;
+  const name = assigneeName(assignee);
+  const email = validMail(assignee.emailAddress) ? assignee.emailAddress : '';
+  const id = cleanText(assignee.accountId || assignee.name || assignee.key || email, 140);
+  return id ? { id, name: name || id, email } : null;
+}
+function bump(map, key, delta = 1) { map.set(key, (map.get(key) || 0) + delta); }
+function ranked(map, limit = 12) {
+  return [...map].filter(([name]) => name).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).slice(0, limit);
+}
+function typeGroup(type) {
+  if (/bug|баг|ошибк|дефект|defect/i.test(type)) return 'bug';
+  if (/story|истор|фич|feature/i.test(type)) return 'story';
+  if (/task|задач/i.test(type)) return 'task';
+  return 'other';
+}
+
+// Totals come from the full loaded sprint so cards trimmed by the response budget never skew the numbers.
+export function summarize(issues, today, capacity = DEFAULT_POINTS_PER_DAY, staleDays = STALE_DAYS) {
+  const people = new Map(), types = { bug: { total: 0, done: 0 }, story: { total: 0, done: 0 }, task: { total: 0, done: 0 }, other: { total: 0, done: 0 } };
+  const statuses = new Map(), priorities = new Map(), epics = new Map(), components = new Map(), labels = new Map(), closers = new Map();
+  const overdue = new Map();
+  const unassigned = { open: 0, remaining: 0 };
+  let subtasksTotal = 0, subtasksDone = 0;
+  for (const issue of issues || []) {
+    if (!issue) continue;
+    const risk = riskOf(issue, today, staleDays);
+    const open = issue.category !== 'done';
+    const points = issue.points || 0;
+    const group = typeGroup(issue.type);
+    types[group].total++;
+    if (!open) types[group].done++;
+    if (issue.status) bump(statuses, cleanText(issue.status, 60));
+    if (issue.priority) bump(priorities, cleanText(issue.priority, 60));
+    if (issue.epic) bump(epics, cleanText(issue.epic.key, 64));
+    for (const component of issue.components || []) bump(components, cleanText(component, 60));
+    for (const label of issue.labels || []) bump(labels, cleanText(label, 40));
+    subtasksTotal += issue.subtasks?.total || 0;
+    subtasksDone += issue.subtasks?.done || 0;
+    const person = personOf(issue.assignee);
+    if (!person) {
+      if (open) { unassigned.open++; unassigned.remaining += points; }
+      continue;
+    }
+    const row = people.get(person.id) || { id: person.id, name: person.name, email: person.email, open: 0, done: 0, remaining: 0, total: 0, stuck: 0, overdue: 0 };
+    row.total = round2(row.total + points);
+    if (open) {
+      row.open++;
+      row.remaining = round2(row.remaining + points);
+      if (risk.stale || risk.blocked) row.stuck++;
+      if (risk.overdue) {
+        row.overdue++;
+        const entry = overdue.get(person.id) || { id: person.id, name: person.name, email: person.email, issues: [] };
+        if (entry.issues.length < 5) entry.issues.push({ key: issue.key, summary: issue.summary, due: issue.due, overdueDays: risk.overdueDays, points: issue.points });
+        overdue.set(person.id, entry);
+      }
+    } else {
+      row.done++;
+      const closed = closers.get(person.id) || { id: person.id, name: person.name, bug: 0, story: 0, task: 0, other: 0 };
+      closed[group]++;
+      closers.set(person.id, closed);
+    }
+    people.set(person.id, row);
+  }
+  const team = [...people.values()].map(row => ({ ...row, overloaded: row.remaining > capacity, idle: row.open === 0 }))
+    .sort((a, b) => b.remaining - a.remaining || b.open - a.open || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, MAX_PEOPLE);
+  const overduePeople = [...overdue.values()].map(person => ({ ...person, issues: person.issues.sort((a, b) => b.overdueDays - a.overdueDays || (a.key < b.key ? -1 : 1)) }))
+    .sort((a, b) => b.issues.length - a.issues.length || b.issues[0].overdueDays - a.issues[0].overdueDays || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, 12);
+  return {
+    team,
+    unassigned: { open: unassigned.open, remaining: round2(unassigned.remaining) },
+    structure: {
+      types,
+      closers: [...closers.values()].sort((a, b) => (b.bug + b.story + b.task + b.other) - (a.bug + a.story + a.task + a.other) || (a.name < b.name ? -1 : 1)).slice(0, 12),
+      priorities: ranked(priorities), epics: ranked(epics), components: ranked(components), labels: ranked(labels),
+      subtasks: { total: subtasksTotal, done: subtasksDone }
+    },
+    overdue: overduePeople
+  };
 }

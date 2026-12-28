@@ -16,8 +16,6 @@ const en = {
   'Обычно это customfield_10016. ID поля можно посмотреть в настройках доски Jira.': 'Usually customfield_10016. You can find the field ID in Jira board settings.',
   'Сторипоинтов в день': 'Story points per day',
   'Показывать системные уведомления, когда задачи пора двигать': 'Show a system notification when issues should be moved',
-  'Показывать только мои задачи в спринте': 'Show only my sprint issues',
-  'Показано {shown} из {total} — только мои задачи.': 'Showing {shown} of {total} — my issues only.',
   'Сохранить настройки': 'Save settings',
   'Проверить спринт': 'Check sprint',
   'Удалить токен': 'Remove token',
@@ -29,6 +27,14 @@ const en = {
   'Настройки Jira очищены.': 'Jira settings cleared.',
   'Сервер Jira ожидает подтверждения. Нажмите «⋯» на верхней панели и выберите «Jira: разрешить сервер».': 'The Jira server is awaiting approval. Open «⋯» in the top bar and choose «Jira: разрешить сервер».',
   'Спринт:': 'Sprint:',
+  'срок {due}, {days} дн.': 'due {due}, {days} d',
+  'Просроченные задачи в спринте «{sprint}»': 'Overdue issues in sprint «{sprint}»',
+  'Просроченные задачи в спринте': 'Overdue issues in sprint',
+  '{name}, привет!': 'Hi {name}!',
+  'Привет': 'there',
+  'В спринте «{sprint}» у тебя есть просроченные задачи:': 'You have overdue issues in sprint «{sprint}»:',
+  'В активном спринте у тебя есть просроченные задачи:': 'You have overdue issues in the active sprint:',
+  'Посмотри, пожалуйста, их статус или перенеси срок.': 'Please check their status or move the due date.',
   'Задач в спринте:': 'Issues in sprint:',
   'Показаны не все задачи спринта.': 'Not all sprint issues are shown.',
   'Активный спринт не найден.': 'No active sprint found.',
@@ -91,7 +97,47 @@ const en = {
   'Без статуса': 'No status',
   'Не удалось открыть задачу в браузере.': 'Could not open the issue in the browser.',
   'Поле сторипоинтов определено автоматически: {field}.': 'Story points field detected automatically: {field}.',
-  'Показано {shown} из {total} задач спринта.': 'Showing {shown} of {total} sprint issues.'
+  'Показано {shown} из {total} задач спринта.': 'Showing {shown} of {total} sprint issues.',
+
+  'Доска': 'Board',
+  'Команда': 'Team',
+  'Структура': 'Structure',
+  'Просроченные задачи': 'Overdue issues',
+  'Написать напоминание': 'Write a reminder',
+  'Все': 'All',
+  'Исполнитель': 'Assignee',
+  'Статус': 'Status',
+  'Тип': 'Type',
+  'Приоритет': 'Priority',
+  'Метка': 'Label',
+  'просрочено {days} дн.': 'overdue {days} d',
+  'заблокирована': 'blocked',
+  '{days} дн. без движения': '{days} d without movement',
+  'нет задач': 'no issues',
+  'перегрузка': 'overloaded',
+  'просрочено: {count}': 'overdue: {count}',
+  'без движения: {count}': 'stalled: {count}',
+  'в работе {open} · {points} SP · закрыто {done}': 'open {open} · {points} SP · done {done}',
+  'Без исполнителя': 'Unassigned',
+  'Нет задач с исполнителями.': 'No assigned issues.',
+  'Баги': 'Bugs',
+  'Истории': 'Stories',
+  'Задачи': 'Tasks',
+  'Прочее': 'Other',
+  '{done} из {total} закрыто': '{done} of {total} done',
+  'Кто закрывает': 'Who closes',
+  'баги {bug} · истории {story} · задачи {task} · прочее {other}': 'bugs {bug} · stories {story} · tasks {task} · other {other}',
+  'Подзадачи': 'Subtasks',
+  'Приоритеты': 'Priorities',
+  'Эпики': 'Epics',
+  'Компоненты': 'Components',
+  'Метки': 'Labels',
+  '{days} дн.': '{days} d',
+  'В профиле Jira нет почты исполнителя.': 'The Jira profile has no email for this person.',
+  'Черновик напоминания для {name} открыт в окне письма. Отправьте его вручную.': 'A reminder draft for {name} is open in the compose window. Send it manually.',
+  'Модулю нужно разрешение на черновики писем. Включите его в настройках модуля.': 'The module needs permission to create email drafts. Enable it in the module settings.',
+  'Не удалось открыть черновик письма. Проверьте разрешение модуля на черновики писем.': 'Could not open the email draft. Check the module permission for email drafts.',
+  'Нет задач под фильтры.': 'No issues match the filters.'
 };
 
 export const translator = language => value => language === 'en' ? en[value] || value : value;
@@ -158,4 +204,22 @@ export function notificationFor(analysis, sprint, tr) {
     : '«{sprint}»: осталось {remaining} SP, рабочих дней не осталось. Невыполненные задачи пора перенести.'), values), 400);
   const signature = [sprint?.id || '', analysis.status, analysis.midday ? 'midday' : '', analysis.excess, analysis.remainingPoints, ...(analysis.suggestions || []).map(issue => `${issue.key}:${issue.points}`)].join('|');
   return { title, body, signature };
+}
+
+// A reminder draft for the host compose dialog; the module never sends mail itself.
+export function reminderDraft(person, sprint, tr) {
+  if (!person || typeof person.email !== 'string' || !/^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(person.email)) return null;
+  const name = cleanText(person.name, 80), sprintName = cleanText(sprint?.name, 120);
+  const lines = (person.issues || []).slice(0, 5).map(issue => {
+    const due = issue.due ? ` (${fill(tr('срок {due}, {days} дн.'), { due: issue.due, days: issue.overdueDays ?? 0 })})` : '';
+    return `- ${cleanText(issue.key, 40)} ${cleanText(issue.summary, 160)}${due}`;
+  });
+  const subject = cleanText(fill(tr(sprintName ? 'Просроченные задачи в спринте «{sprint}»' : 'Просроченные задачи в спринте'), { sprint: sprintName }), 200);
+  const text = [
+    fill(tr('{name}, привет!'), { name: name || tr('Привет') }),
+    fill(tr(sprintName ? 'В спринте «{sprint}» у тебя есть просроченные задачи:' : 'В активном спринте у тебя есть просроченные задачи:'), { sprint: sprintName }),
+    ...lines,
+    tr('Посмотри, пожалуйста, их статус или перенеси срок.')
+  ].map(line => cleanText(line, 400)).filter(Boolean).join('\n').slice(0, 1500);
+  return { to: person.email, subject, text };
 }

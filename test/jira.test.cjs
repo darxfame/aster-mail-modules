@@ -105,13 +105,17 @@ test('refresh makes read-only Basic auth GETs, chooses the latest active sprint 
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [{ ...sprint, id: 3, state: 'future', startDate: '2026-12-28T00:00:00.000Z' }, { ...sprint, id: 9, startDate: '2026-12-20T00:00:00.000Z' }, sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1', emailAddress: configured.email };
-    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,customfield_10016&startAt=0&maxResults=20$/);
+    assert.match(input.url, /\/rest\/agile\/1\.0\/sprint\/7\/issue\?fields=summary,status,assignee,issuetype,priority,labels,parent,components,subtasks,duedate,statuscategorychangedate,issuelinks,customfield_10016&startAt=0&maxResults=20$/);
     return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'indeterminate', undefined, { accountId: 'fictional-acc-1' }), issue('ABC-3', 2, 'done')]);
   }, configured, { timeZone: 'UTC' });
   const result = await f.commands.refresh();
   assert.equal(result.error, undefined); assert.equal(result.sprint.id, '7'); assert.equal(result.issues.length, 3);
   assert.deepEqual(result.issues.map(item => item.key), ['ABC-2', 'ABC-1', 'ABC-3']);
-  assert.deepEqual(result.issues[0], { key: 'ABC-2', summary: 'Summary ABC-2', status: 'In Progress', points: 5, category: 'indeterminate' });
+  assert.deepEqual(result.issues[0], {
+    key: 'ABC-2', summary: 'Summary ABC-2', status: 'In Progress', points: 5, category: 'indeterminate',
+    type: '', priority: '', labels: [], epic: null, components: [], assignee: '', due: null, blocked: false,
+    daysInStatus: null, stale: false, overdueDays: 0, overdue: false, subtasks: { total: 0, done: 0 }
+  });
   assert.equal(result.total, 3); assert.equal(result.truncated, false); assert.equal(result.effectivePointsField, 'customfield_10016');
   assert.equal(result.analysis.donePoints, 2); assert.equal(result.analysis.remainingPoints, 8); assert.equal(result.analysis.totalPoints, 10);
   assert.deepEqual(f.requests.map(request => [request.method, request.basic]), f.requests.map(() => ['GET', { username: configured.email, password: configured.token }]));
@@ -297,7 +301,7 @@ test('refresh serves a one-minute memory cache, bypasses it on force and clears 
 test('issues and profile normalization tolerate missing and malformed fields', async () => {
   const { normalizeIssue, normalizeProfile } = await core;
   const parsed = normalizeIssue({ key: 'ABC-1', fields: { summary: 'Fix\nlogin', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, assignee: { accountId: ' acc-1 ', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test' }, customfield_10016: '5,5' } }, 'customfield_10016');
-  assert.deepEqual(parsed, { key: 'ABC-1', summary: 'Fix login', status: 'In Progress', points: 5.5, category: 'indeterminate', assignee: { accountId: 'acc-1', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test', displayName: '' } });
+  assert.deepEqual(parsed, { key: 'ABC-1', summary: 'Fix login', status: 'In Progress', points: 5.5, category: 'indeterminate', assignee: { accountId: 'acc-1', name: 'fictional', key: 'jira-1', emailAddress: 'Fictional@Example.test', displayName: '' }, type: '', priority: '', labels: [], epic: null, components: [], due: null, since: null, blocked: false, subtasks: { total: 0, done: 0 } });
   assert.equal(normalizeIssue({ key: 'ABC-2', fields: { assignee: 'nobody', status: { statusCategory: { key: 'weird' } } } }, 'customfield_10016').assignee, null);
   assert.equal(normalizeIssue({ key: 'ABC-3', fields: { assignee: ['acc-1'] } }, 'customfield_10016').assignee, null);
   assert.equal(normalizeIssue({ key: 'ABC-4', fields: { status: { statusCategory: { key: 'weird' } } } }, 'customfield_10016').category, 'unknown');
@@ -327,36 +331,77 @@ test('sortIssues puts my issues first, then other open work, then done, keeping 
   assert.deepEqual(sortIssues(list, { key: 'absent' }).map(item => item.key), ['I1', 'O1', 'O2', 'O3', 'N1', 'N2', 'U1', 'D', 'M3']);
 });
 
-test('onlyMine keeps just my issues in the board and pace while reporting the sprint total', async () => {
-  const network = input => {
-    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
-    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
-    return issuesPage([
-      issue('ABC-1', 3, 'new', undefined, { accountId: 'fictional-acc-1' }),
-      issue('ABC-2', 5, 'indeterminate', undefined, { accountId: 'other-acc' }),
-      issue('ABC-3', 2, 'done', undefined, { accountId: 'fictional-acc-1' })
-    ], 3);
+test('the sprint shows the whole team, risks and structure, and ignores the retired only-mine setting', async () => {
+  const rich = (key, points, category, extra = {}) => {
+    const item = issue(key, points, category, undefined, extra.assignee === undefined ? { accountId: `acc-${key}`, displayName: extra.name || `Fictional ${key}`, emailAddress: `${key.toLowerCase()}@example.test` } : extra.assignee);
+    Object.assign(item.fields, extra.fields || {});
+    return item;
   };
-  const f = await fixture(network, { ...configured, onlyMine: true });
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'acc-ABC-1' };
+    return issuesPage([
+      rich('ABC-1', 5, 'indeterminate', { fields: { issuetype: { name: 'Bug' }, priority: { name: 'High' }, labels: ['regression'], duedate: '2026-12-22', statuscategorychangedate: '2026-12-18T09:00:00.000Z',
+        parent: { key: 'EPIC-1', fields: { summary: 'Payments' } }, components: [{ name: 'API' }], subtasks: [{ fields: { status: { statusCategory: { key: 'done' } } } }, { fields: { status: { statusCategory: { key: 'new' } } } }],
+        issuelinks: [{ type: { inward: 'is blocked by' }, inwardIssue: { fields: { status: { statusCategory: { key: 'indeterminate' } } } } }] } }),
+      rich('ABC-2', 9, 'new', { fields: { issuetype: { name: 'Task' }, duedate: '2026-12-30', issuelinks: [{ type: { inward: 'is blocked by' }, inwardIssue: { fields: { status: { statusCategory: { key: 'done' } } } } }] } }),
+      rich('ABC-3', 3, 'done', { fields: { issuetype: { name: 'Bug' } } }),
+      rich('ABC-4', 2, 'new', { assignee: null, fields: { issuetype: { name: 'Story' } } })
+    ], 4);
+  }, { ...configured, onlyMine: true }, { now: wednesday });
   const result = await f.commands.refresh();
   assert.equal(result.error, undefined);
-  assert.deepEqual(result.issues.map(item => item.key), ['ABC-1', 'ABC-3']);
-  assert.equal(result.onlyMine, true); assert.equal(result.loadedTotal, 3); assert.equal(result.total, 3);
-  assert.equal(result.analysis.totalPoints, 5); assert.equal(result.analysis.remainingPoints, 3);
+  assert.deepEqual(result.issues.map(item => item.key), ['ABC-1', 'ABC-2', 'ABC-4', 'ABC-3']);
+  assert.equal(result.onlyMine, undefined);
+  const first = result.issues[0];
+  assert.equal(first.assignee, 'Fictional ABC-1'); assert.equal(first.type, 'Bug'); assert.equal(first.priority, 'High'); assert.deepEqual(first.labels, ['regression']);
+  assert.deepEqual(first.epic, { key: 'EPIC-1', summary: 'Payments' }); assert.deepEqual(first.subtasks, { total: 2, done: 1 });
+  assert.equal(first.blocked, true); assert.equal(first.overdue, true); assert.equal(first.overdueDays, 1); assert.equal(first.stale, true); assert.equal(first.daysInStatus, 5);
+  assert.equal(result.issues[1].blocked, false); assert.equal(result.issues[1].overdue, false); assert.equal(result.issues[1].stale, false);
+  assert.equal(result.issues[3].overdue, false); assert.equal(result.issues[3].daysInStatus, null);
+  // A 5-workday sprint at 8 SP/day gives one person 40 SP: nobody is overloaded.
+  assert.equal(result.analysis.capacity, 24);
+  assert.deepEqual(result.team.map(row => [row.name, row.open, row.remaining, row.done, row.stuck, row.overdue, row.overloaded, row.idle]), [
+    ['Fictional ABC-2', 1, 9, 0, 0, 0, false, false],
+    ['Fictional ABC-1', 1, 5, 0, 1, 1, false, false],
+    ['Fictional ABC-3', 0, 0, 1, 0, 0, false, true]
+  ]);
+  assert.deepEqual(result.unassigned, { open: 1, remaining: 2 });
+  assert.deepEqual(result.structure.types, { bug: { total: 2, done: 1 }, story: { total: 1, done: 0 }, task: { total: 1, done: 0 }, other: { total: 0, done: 0 } });
+  assert.deepEqual(result.structure.closers.map(row => [row.name, row.bug, row.story, row.task]), [['Fictional ABC-3', 1, 0, 0]]);
+  assert.deepEqual(result.structure.epics, [['EPIC-1', 1]]); assert.deepEqual(result.structure.components, [['API', 1]]); assert.deepEqual(result.structure.labels, [['regression', 1]]);
+  assert.deepEqual(result.structure.subtasks, { total: 2, done: 1 });
+  assert.deepEqual(result.overdue.map(person => [person.name, person.email, person.issues.map(item => [item.key, item.overdueDays])]), [['Fictional ABC-1', 'abc-1@example.test', [['ABC-1', 1]]]]);
   const saved = await f.commands.save({ ...configured, onlyMine: true });
-  assert.equal(saved.saved, true); assert.equal(f.state().onlyMine, true);
-  assert.equal((await f.commands.settings()).onlyMine, true);
-  const off = await f.commands.save({ ...configured, onlyMine: false });
-  assert.equal(off.saved, true); assert.equal(f.state().onlyMine, false);
-  // Without a profile there is nothing to match, so every loaded issue stays visible.
-  const noProfile = await fixture(input => {
-    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
-    if (input.url.endsWith('/myself')) throw { code: 'http-error', status: 403 };
-    return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'new')]);
-  }, { ...configured, server: 'https://jira.example.net', email: '', onlyMine: true });
-  const fallback = await noProfile.commands.refresh();
-  assert.equal(fallback.error, undefined); assert.equal(fallback.onlyMine, false);
-  assert.deepEqual(fallback.issues.map(item => item.key), ['ABC-1', 'ABC-2']);
+  assert.equal(saved.saved, true); assert.equal('onlyMine' in f.state(), false);
+});
+
+test('normalizeIssue keeps issue types, structure, due date and blocking links', async () => {
+  const { normalizeIssue, riskOf, summarize } = await core;
+  const parsed = normalizeIssue({ key: 'ABC-9', fields: {
+    summary: 'Fix\npayments', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, issuetype: { name: 'Bug' }, priority: { name: 'Highest' }, assignee: { accountId: 'acc-9', displayName: 'Fictional Ann', emailAddress: 'ann@example.test' },
+    labels: ['a', '', 7, 'b'], parent: { key: 'EPIC-2', fields: { summary: 'Billing' } }, components: [{ name: 'API' }, null, { name: 'Web' }],
+    subtasks: [{ fields: { status: { statusCategory: { key: 'done' } } } }, null], duedate: '2026-12-20', statuscategorychangedate: '2026-12-19T23:00:00.000+0300',
+    issuelinks: [{ type: { inward: 'is blocked by' }, inwardIssue: { fields: { status: { statusCategory: { key: 'done' } } } } }, { type: { inward: 'is blocked by' } }, null], customfield_10016: 3
+  } }, 'customfield_10016');
+  assert.equal(parsed.type, 'Bug'); assert.equal(parsed.priority, 'Highest'); assert.deepEqual(parsed.labels, ['a', 'b']);
+  assert.deepEqual(parsed.epic, { key: 'EPIC-2', summary: 'Billing' }); assert.deepEqual(parsed.components, ['API', 'Web']);
+  assert.deepEqual(parsed.subtasks, { total: 2, done: 1 }); assert.equal(parsed.due, '2026-12-20'); assert.equal(parsed.since, '2026-12-19'); assert.equal(parsed.blocked, false);
+  const malformed = normalizeIssue({ key: 'ABC-10', fields: { parent: { key: '../bad' }, duedate: '2026-02-31', statuscategorychangedate: 'not-a-date', labels: 'x', issuelinks: 'x', components: {} } }, 'customfield_10016');
+  assert.equal(malformed.epic, null); assert.equal(malformed.due, null); assert.equal(malformed.since, null); assert.deepEqual(malformed.labels, []); assert.equal(malformed.blocked, false);
+  const done = { ...parsed, category: 'done' };
+  assert.deepEqual(riskOf(done, '2026-12-28').overdue, false);
+  // Status changed on 19 Dec, checked on 28 Dec: 9 calendar days; stale starts at STALE_DAYS (3).
+  assert.deepEqual(riskOf(parsed, '2026-12-28'), { daysInStatus: 9, stale: true, overdueDays: 8, overdue: true, blocked: false });
+  assert.deepEqual(riskOf({ ...parsed, since: '2026-12-25' }, '2026-12-28').stale, true);
+  assert.deepEqual(riskOf({ ...parsed, since: '2026-12-26' }, '2026-12-28').stale, false);
+  // Capacity 5 SP: one person holding 3 + 4 SP is overloaded, and a malformed email hides the reminder.
+  const second = { ...parsed, key: 'ABC-11', due: null, since: null, points: 4, assignee: { ...parsed.assignee, emailAddress: 'bad mail' } };
+  const team = summarize([parsed, second], '2026-12-28', 5);
+  assert.equal(team.team[0].overloaded, true); assert.equal(team.team[0].overdue, 1);
+  assert.equal(team.overdue[0].issues.length, 1);
+  const bad = summarize([second], '2026-12-28', 5);
+  assert.equal(bad.team[0].email, '');
 });
 
 test('refresh falls back when the Jira profile is unavailable', async () => {
@@ -505,4 +550,29 @@ test('pace text and notifications are bounded and localized', async () => {
   const weekend = analyze({ ...sprint, endDate: '2026-12-29T00:00:00Z' }, [{ key: 'A', summary: '', status: '', points: 30, category: 'new' }], '2026-12-26', 8);
   assert.equal(paceText(weekend, tr), 'Today is a weekend day, so nothing needs to be moved. Workdays left in the sprint: 2.');
   assert.equal(notificationFor(weekend, { id: '7', name: 'Sprint 12' }, tr), null);
+});
+
+test('day view filters match assignee, status, type, priority and labels', async () => {
+  const { issueFacets, issueMatches } = await core;
+  const tr = value => value;
+  const issue = { assignee: 'Fictional Ann', status: 'In Progress', type: 'Bug', priority: 'High', labels: ['regression', 'ui'] };
+  assert.deepEqual(issueFacets(issue, tr), { assignee: 'Fictional Ann', status: 'In Progress', type: 'Bug', priority: 'High', label: ['regression', 'ui'] });
+  assert.deepEqual(issueFacets({}, tr).status, 'Без статуса');
+  assert.equal(issueMatches(issue, {}, tr), true);
+  assert.equal(issueMatches(issue, { assignee: 'Fictional Ann', label: 'ui', priority: 'High' }, tr), true);
+  assert.equal(issueMatches(issue, { label: 'bug' }, tr), false);
+  assert.equal(issueMatches(issue, { status: 'Done' }, tr), false);
+});
+
+test('reminder drafts are localized, bounded and only for a valid assignee email', async () => {
+  const { reminderDraft } = await i18n;
+  const { translator } = await i18n;
+  const person = { name: 'Fictional Ann', email: 'ann@example.test', issues: [{ key: 'ABC-1', summary: 'Fix login\nnow', due: '2026-12-20', overdueDays: 3, points: 2 }] };
+  const ru = reminderDraft(person, { name: 'Sprint 12' }, translator('ru'));
+  assert.equal(ru.to, 'ann@example.test');
+  assert.match(ru.subject, /Просроченные задачи/); assert.match(ru.text, /ABC-1 Fix login now/); assert.match(ru.text, /2026-12-20/);
+  const en = reminderDraft(person, { name: 'Sprint 12' }, translator('en'));
+  assert.match(en.subject, /Overdue issues/); assert.match(en.text, /Fictional Ann/);
+  assert.ok(ru.subject.length <= 200 && en.text.length <= 1500);
+  assert.equal(reminderDraft({ ...person, email: 'not an email' }, null, translator('en')), null);
 });

@@ -1,7 +1,7 @@
 import {
   DEFAULT_POINTS_FIELD, DEFAULT_POINTS_PER_DAY, MAX_ISSUES, PAGE_SIZE, MAX_PAGES,
   serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay,
-  selectSprint, normalizeIssue, normalizeProfile, sortIssues, analyze
+  selectSprint, normalizeIssue, normalizeProfile, isMyIssue, sortIssues, analyze
 } from './core.js';
 import { translator, notificationFor } from './i18n.js';
 
@@ -70,12 +70,14 @@ export async function activate(api, options = {}) {
     pointsField: state.pointsField || DEFAULT_POINTS_FIELD,
     pointsPerDay: state.pointsPerDay ?? DEFAULT_POINTS_PER_DAY,
     notify: state.notify !== false,
+    onlyMine: state.onlyMine === true,
     hasToken: Boolean(state.token),
     pendingServer: pending?.server || ''
   });
   const stored = state => ({
     server: state.server, email: state.email, token: state.token, boardId: state.boardId,
-    pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false
+    pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false,
+    onlyMine: state.onlyMine === true
   });
   const validStored = state => Boolean(state.server && state.token && state.boardId && state.pointsField && state.pointsPerDay && (!isCloudServer(state.server) || state.email));
 
@@ -89,7 +91,7 @@ export async function activate(api, options = {}) {
         const context = await api.call('ui.context');
         const tr = translator(context.language);
         const stamp = now();
-        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, context.timeZone, context.language]);
+        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, state.onlyMine === true, context.timeZone, context.language]);
         if (!input?.force && cache && cache.key === key && stamp.getTime() >= cache.at && stamp.getTime() - cache.at < CACHE_MS) return cache.result;
         cache = null;
         const fail = value => { cache = null; return value; };
@@ -103,7 +105,7 @@ export async function activate(api, options = {}) {
         const sprint = selectSprint(list);
         if (!sprint) {
           lastSignature = null;
-          const empty = { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, total: 0, effectivePointsField: state.pointsField, updatedAt: stamp.toISOString() };
+          const empty = { ...safe(state), sprint: null, issues: [], analysis: null, truncated: false, total: 0, loadedTotal: 0, effectivePointsField: state.pointsField, onlyMine: false, updatedAt: stamp.toISOString() };
           cache = { key, result: empty, at: now().getTime() };
           return empty;
         }
@@ -156,7 +158,9 @@ export async function activate(api, options = {}) {
             loaded = retry;
           }
         }
-        const ordered = sortIssues(loaded.issues, profile);
+        // Keep teammates' issues in the total; the board, pace and notifications count only mine.
+        const visible = state.onlyMine === true && profile ? loaded.issues.filter(issue => isMyIssue(issue, profile)) : loaded.issues;
+        const ordered = sortIssues(visible, profile);
         const analysis = analyze(sprint, ordered, todayIn(context.timeZone, stamp), state.pointsPerDay);
         if (state.notify !== false) {
           const note = notificationFor(analysis, sprint, tr);
@@ -171,8 +175,8 @@ export async function activate(api, options = {}) {
         } else lastSignature = null;
         const result = fitResult({
           ...safe(state), sprint, issues: ordered.map(compactIssue), analysis,
-          truncated: loaded.truncated, total: loaded.total, effectivePointsField: field,
-          updatedAt: stamp.toISOString()
+          truncated: loaded.truncated, total: loaded.total, loadedTotal: loaded.issues.length, effectivePointsField: field,
+          onlyMine: state.onlyMine === true && Boolean(profile), updatedAt: stamp.toISOString()
         });
         cache = { key, result, at: now().getTime() };
         return result;
@@ -201,7 +205,7 @@ export async function activate(api, options = {}) {
       if (provided) { try { token = tokenText(provided); } catch { return { ...safe(state), error: 'token' }; } }
       else if (state.server === server && state.token) token = state.token;
       else return { ...safe(state), error: 'token' };
-      const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false };
+      const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false, onlyMine: input.onlyMine === true };
       if (server !== state.server) {
         pending = next;
         cache = null;

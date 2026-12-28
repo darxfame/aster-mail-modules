@@ -16,6 +16,8 @@ const en = {
   'Обычно это customfield_10016. ID поля можно посмотреть в настройках доски Jira.': 'Usually customfield_10016. You can find the field ID in Jira board settings.',
   'Сторипоинтов в день': 'Story points per day',
   'Показывать системные уведомления, когда задачи пора двигать': 'Show a system notification when issues should be moved',
+  'Показывать только мои задачи в спринте': 'Show only my sprint issues',
+  'Показано {shown} из {total} — только мои задачи.': 'Showing {shown} of {total} — my issues only.',
   'Сохранить настройки': 'Save settings',
   'Проверить спринт': 'Check sprint',
   'Удалить токен': 'Remove token',

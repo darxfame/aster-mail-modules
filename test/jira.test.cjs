@@ -327,6 +327,38 @@ test('sortIssues puts my issues first, then other open work, then done, keeping 
   assert.deepEqual(sortIssues(list, { key: 'absent' }).map(item => item.key), ['I1', 'O1', 'O2', 'O3', 'N1', 'N2', 'U1', 'D', 'M3']);
 });
 
+test('onlyMine keeps just my issues in the board and pace while reporting the sprint total', async () => {
+  const network = input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    return issuesPage([
+      issue('ABC-1', 3, 'new', undefined, { accountId: 'fictional-acc-1' }),
+      issue('ABC-2', 5, 'indeterminate', undefined, { accountId: 'other-acc' }),
+      issue('ABC-3', 2, 'done', undefined, { accountId: 'fictional-acc-1' })
+    ], 3);
+  };
+  const f = await fixture(network, { ...configured, onlyMine: true });
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.issues.map(item => item.key), ['ABC-1', 'ABC-3']);
+  assert.equal(result.onlyMine, true); assert.equal(result.loadedTotal, 3); assert.equal(result.total, 3);
+  assert.equal(result.analysis.totalPoints, 5); assert.equal(result.analysis.remainingPoints, 3);
+  const saved = await f.commands.save({ ...configured, onlyMine: true });
+  assert.equal(saved.saved, true); assert.equal(f.state().onlyMine, true);
+  assert.equal((await f.commands.settings()).onlyMine, true);
+  const off = await f.commands.save({ ...configured, onlyMine: false });
+  assert.equal(off.saved, true); assert.equal(f.state().onlyMine, false);
+  // Without a profile there is nothing to match, so every loaded issue stays visible.
+  const noProfile = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/myself')) throw { code: 'http-error', status: 403 };
+    return issuesPage([issue('ABC-1', 3, 'new'), issue('ABC-2', 5, 'new')]);
+  }, { ...configured, server: 'https://jira.example.net', email: '', onlyMine: true });
+  const fallback = await noProfile.commands.refresh();
+  assert.equal(fallback.error, undefined); assert.equal(fallback.onlyMine, false);
+  assert.deepEqual(fallback.issues.map(item => item.key), ['ABC-1', 'ABC-2']);
+});
+
 test('refresh falls back when the Jira profile is unavailable', async () => {
   const cloud = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };

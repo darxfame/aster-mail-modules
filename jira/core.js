@@ -153,13 +153,16 @@ export function normalizeProfile(raw) {
   return Object.keys(profile).length ? profile : null;
 }
 
-export function sortIssues(issues, profile) {
-  const mine = issue => Boolean(profile && issue?.assignee) && PROFILE_FIELDS.some(field => {
+export function isMyIssue(issue, profile) {
+  return Boolean(profile && issue?.assignee) && PROFILE_FIELDS.some(field => {
     const value = cleanText(issue.assignee[field], 254).toLowerCase();
     return Boolean(value) && value === profile[field];
   });
+}
+
+export function sortIssues(issues, profile) {
   // Mine first, then other open work, then other done; equal groups keep Jira board order (stable sort).
-  const group = issue => mine(issue) ? 0 : issue.category === 'done' ? 2 : 1;
+  const group = issue => isMyIssue(issue, profile) ? 0 : issue.category === 'done' ? 2 : 1;
   const status = { indeterminate: 0, new: 1, unknown: 2, done: 3 };
   return [...(issues || [])].sort((a, b) => group(a) - group(b) || (status[a.category] ?? 2) - (status[b.category] ?? 2));
 }

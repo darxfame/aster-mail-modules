@@ -60,10 +60,10 @@ function render(result) {
   } else { fieldNote.textContent = ''; fieldNote.hidden = true; }
   $('#board').replaceChildren(...boardColumns(issues));
   const total = Number.isSafeInteger(result.total) && result.total > issues.length ? result.total : null;
-  if (result.truncated || total !== null) {
-    $('#truncated').textContent = total !== null ? fill(tr('Показано {shown} из {total} задач спринта.'), { shown: issues.length, total }) : tr('Показаны не все задачи спринта.');
-    $('#truncated').hidden = false;
-  } else { $('#truncated').textContent = ''; $('#truncated').hidden = true; }
+  const mineOnly = result.onlyMine === true;
+  const shown = mineOnly ? fill(tr('Показано {shown} из {total} — только мои задачи.'), { shown: issues.length, total: result.loadedTotal ?? issues.length }) : null;
+  $('#truncated').textContent = shown || (total !== null ? fill(tr('Показано {shown} из {total} задач спринта.'), { shown: issues.length, total }) : result.truncated ? tr('Показаны не все задачи спринта.') : '');
+  $('#truncated').hidden = !$('#truncated').textContent;
 }
 async function load(force = false) {
   if (busy) return;

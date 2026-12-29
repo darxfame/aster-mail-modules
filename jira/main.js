@@ -9,6 +9,8 @@ const POLL_MS = 5 * 60000;
 // shortcut: the host caps a module reply at 64 KiB, so the result leaves headroom for the envelope
 const RESPONSE_BUDGET = 60000;
 const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority,labels,parent,components,subtasks,duedate,statuscategorychangedate,issuelinks';
+// shortcut: page budget is in UTF-8 bytes with headroom for the page JSON wrapper; upgrade to a per-page check if a page can exceed the host cap after measurement
+const PAGE_BUDGET = 50000;
 // shortcut: cache lives one minute in memory; upgrade only if views must open offline
 const CACHE_MS = 60000;
 
@@ -125,15 +127,32 @@ export async function activate(api, options = {}) {
         }
         const loadIssues = async field => {
           let startAt = 0, pages = 0, truncated = false, total = null;
-          const issues = [], seen = new Set();
+          const issues = [], seen = new Set(), encoder = new TextEncoder();
+          const issueURL = (from, max) => `${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=${ISSUE_FIELDS},${encodeURIComponent(field)}&startAt=${from}&maxResults=${max}`;
+          // Full status and issue links make one issue 4-5 KiB on Jira Cloud, so a fixed page size can exceed the
+          // host's 64 KiB reply cap and surface as a network error; size each page by the heaviest issue seen and
+          // shrink a failed page instead of giving up.
+          let pageSize = PAGE_SIZE, cap = PAGE_SIZE, heaviest = 0;
           while (pages < MAX_PAGES && issues.length < MAX_ISSUES) {
-            let page;
-            try {
-              page = await get(`${origin}/rest/agile/1.0/sprint/${encodeURIComponent(sprint.id)}/issue?fields=${ISSUE_FIELDS},${encodeURIComponent(field)}&startAt=${startAt}&maxResults=${PAGE_SIZE}`);
-            } catch (error) { return { error }; }
+            let page, requested = pageSize;
+            const asked = now().getTime();
+            try { page = await get(issueURL(startAt, pageSize)); }
+            catch (error) {
+              // An oversized page is cancelled as soon as the host sees 64 KiB; anything slower is a real network
+              // failure or timeout, and retrying it would burn the command's 30 second budget.
+              if (error?.code !== 'network-unknown' || pageSize === 1 || now().getTime() - asked > 10000) return { error };
+              // A later page can be heavier than the one that sized it; retry this offset in smaller slices.
+              cap = pageSize - 1;
+              pageSize = Math.max(1, Math.floor(pageSize / 2));
+              continue;
+            }
             if (!page || !Array.isArray(page.issues)) return { bad: true };
             if (Number.isSafeInteger(page.total) && page.total >= 0) total = page.total;
             pages++;
+            if (page.issues.length) {
+              heaviest = Math.max(heaviest, ...page.issues.map(item => encoder.encode(JSON.stringify(item)).length));
+              pageSize = Math.max(1, Math.min(cap, Math.floor(PAGE_BUDGET / heaviest)));
+            }
             for (const raw of page.issues) {
               const issue = normalizeIssue(raw, field);
               if (!issue || seen.has(issue.key)) continue;
@@ -141,7 +160,7 @@ export async function activate(api, options = {}) {
               seen.add(issue.key); issues.push(issue);
             }
             startAt += page.issues.length;
-            if (page.issues.length < PAGE_SIZE) break;
+            if (page.issues.length < requested) break;
             if (pages >= MAX_PAGES || issues.length >= MAX_ISSUES) { truncated = true; break; }
           }
           if (total !== null && total > issues.length) truncated = true;

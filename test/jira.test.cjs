@@ -152,36 +152,77 @@ test('pagination follows 20-issue pages, stops at caps, flags truncation and ded
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
     const url = new URL(input.url);
-    assert.equal(url.searchParams.get('maxResults'), '20');
-    return issuesPage(pages[url.searchParams.get('startAt')], 250);
+    const startAt = Number(url.searchParams.get('startAt'));
+    return issuesPage(pages[startAt], 250);
   });
   const result = await f.commands.refresh();
   assert.equal(result.issues.length, 199); assert.equal(result.total, 250); assert.equal(result.truncated, true);
-  assert.deepEqual(f.requests.filter(request => request.url.includes('/issue?')).map(request => new URL(request.url).searchParams.get('startAt')), ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180']);
+  const issueRequests = f.requests.filter(request => request.url.includes('/issue?'));
+  assert.deepEqual(issueRequests.map(request => new URL(request.url).searchParams.get('startAt')), ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180']);
+  assert.ok(issueRequests.every(request => Number(new URL(request.url).searchParams.get('maxResults')) === 20));
   assert.equal(f.requests.length, 12);
   assert.equal(new Set(result.issues.map(item => item.key)).size, 199);
 });
 
-test('a 20-issue page with full status and assignee stays under the host 64 KiB reply cap', async () => {
-  const status = { self: 'https://fictional-team.atlassian.net/rest/api/2/status/3', description: '', iconUrl: 'https://fictional-team.atlassian.net/', name: 'In Progress', id: '3', statusCategory: { self: 'https://fictional-team.atlassian.net/rest/api/2/statuscategory/4', id: 4, key: 'indeterminate', colorName: 'yellow', name: 'In Progress' } };
-  const avatar = (id, size) => `https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/${id}/${size}.png`;
-  const assignee = { self: 'https://fictional-team.atlassian.net/rest/api/2/user?accountId=5b10a2844c20165700ede21g', accountId: '5b10a2844c20165700ede21g', avatarUrls: Object.fromEntries(['48x48', '24x24', '16x16', '32x32'].map(size => [size, avatar('5b10a2844c20165700ede21g', size)])), displayName: 'Fictional User', active: true, timeZone: 'Europe/Moscow', accountType: 'atlassian' };
-  const verbose = i => ({ expand: 'operations,versionedRepresentations,editmeta,changelog,renderedFields', id: String(10000 + i), self: `https://fictional-team.atlassian.net/rest/agile/1.0/issue/${10000 + i}`, key: `ABC-${i}`, fields: { summary: `Fictional task ${i} for the sprint board`, status, assignee, customfield_10016: 3 } });
+test('an issue page rejected for exceeding the host cap is retried in smaller slices without losing issues', async () => {
+  const all = Array.from({ length: 10 }, (_, i) => issue(`S-${i + 1}`, 1));
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    const url = new URL(input.url);
+    const startAt = Number(url.searchParams.get('startAt')), max = Number(url.searchParams.get('maxResults'));
+    // Only the first page is over the cap, at any maxResults above 2.
+    if (startAt === 0 && max > 2) throw { code: 'network-unknown' };
+    return issuesPage(all.slice(startAt, startAt + max), 10);
+  });
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined); assert.equal(result.issues.length, 10); assert.equal(result.truncated, false);
+  const sizes = f.requests.filter(request => request.url.includes('/issue?')).map(request => Number(new URL(request.url).searchParams.get('maxResults')));
+  assert.deepEqual(sizes.slice(0, 3), [20, 10, 5]); assert.equal(result.issues[0].key, 'S-1'); assert.equal(result.issues[9].key, 'S-10');
+  const failed = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/rest/api/2/myself')) return { accountId: 'fictional-acc-1' };
+    throw { code: 'network-unknown' };
+  });
+  assert.equal((await failed.commands.refresh()).error, 'network');
+});
+
+test('issue pages with full Jira Cloud objects stay under the host 64 KiB reply cap', async () => {
+  const base = 'https://fictional-team.atlassian.net';
+  const status = { self: `${base}/rest/api/2/status/3`, description: '', iconUrl: `${base}/`, name: 'In Progress', id: '3', statusCategory: { self: `${base}/rest/api/2/statuscategory/4`, id: 4, key: 'indeterminate', colorName: 'yellow', name: 'In Progress' } };
+  const person = id => ({ self: `${base}/rest/api/2/user?accountId=${id}`, accountId: id, avatarUrls: Object.fromEntries(['48x48', '24x24', '16x16', '32x32'].map(size => [size, `https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/${id}/${size}.png`])), displayName: 'Fictional User', active: true, timeZone: 'Europe/Moscow', accountType: 'atlassian' });
+  const priority = { self: `${base}/rest/api/2/priority/3`, iconUrl: `${base}/images/icons/priorities/medium.svg`, name: 'Medium', id: '3' };
+  const type = { self: `${base}/rest/api/2/issuetype/10004`, id: '10004', description: 'A task that needs to be done.', iconUrl: `${base}/secure/viewavatar?avatarType=issuetype&avatarId=10318`, name: 'Task', subtask: false, avatarId: 10318 };
+  const description = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: Array.from({ length: 12 }, () => ({ type: 'text', text: 'Fictional acceptance criteria text.' })) }] };
+  const verbose = i => ({
+    expand: 'operations,versionedRepresentations,editmeta,changelog,renderedFields', id: String(10000 + i), self: `${base}/rest/agile/1.0/issue/${10000 + i}`, key: `ABC-${i}`, fields: {
+      summary: `Fictional task ${i} for the sprint board`, description, status, assignee: person('5b10a2844c20165700ede21g'), issuetype: type, priority, labels: ['sprint', 'fictional'], duedate: '2026-12-24', statuscategorychangedate: '2026-12-19T09:00:00.000+0300',
+      parent: { id: '10001', key: 'EPIC-1', self: `${base}/rest/api/2/issue/10001`, fields: { summary: 'Fictional epic', status, priority, issuetype: type } },
+      components: [{ self: `${base}/rest/api/2/component/10010`, id: '10010', name: 'Payments' }],
+      subtasks: [{ id: '10050', key: `ABC-${i}-1`, self: `${base}/rest/api/2/issue/10050`, fields: { summary: 'Fictional subtask', status, priority, issuetype: type } }],
+      issuelinks: [{ id: '20001', self: `${base}/rest/api/2/issueLink/20001`, type: { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks', self: `${base}/rest/api/2/issueLinkType/10000` }, inwardIssue: { id: '10099', key: 'ABC-99', self: `${base}/rest/api/2/issue/10099`, fields: { summary: 'Fictional blocker', status, priority, issuetype: type } } }],
+      customfield_10016: 3
+    }
+  });
   let largest = 0;
   const f = await fixture(input => {
     if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
     if (input.url.endsWith('/rest/api/2/myself')) return { accountId: '5b10a2844c20165700ede21g' };
     const url = new URL(input.url);
     const startAt = Number(url.searchParams.get('startAt'));
-    const body = JSON.stringify({ expand: 'names,schema', startAt, maxResults: Number(url.searchParams.get('maxResults')), total: 40, issues: Array.from({ length: Math.max(0, 40 - startAt) }, (_, i) => verbose(startAt + i + 1)) });
+    const max = Number(url.searchParams.get('maxResults'));
+    const body = JSON.stringify({ expand: 'names,schema', startAt, maxResults: max, total: 40, issues: Array.from({ length: Math.min(max, Math.max(0, 40 - startAt)) }, (_, i) => verbose(startAt + i + 1)) });
     const bytes = Buffer.byteLength(body);
-    largest = Math.max(largest, bytes);
     if (bytes > 65536) throw { code: 'network-unknown' };
+    largest = Math.max(largest, bytes);
     return JSON.parse(body);
   });
   const result = await f.commands.refresh();
   assert.equal(result.error, undefined); assert.equal(result.issues.length, 40); assert.equal(result.truncated, false);
-  assert.ok(largest > 20000 && largest < 65536);
+  const sizes = f.requests.filter(request => request.url.includes('/issue?')).map(request => Number(new URL(request.url).searchParams.get('maxResults')));
+  assert.equal(sizes[0], 20); assert.ok(sizes.at(-1) < 20);
+  assert.ok(largest > 65536 / 2 && largest <= 65536);
+  assert.equal(result.issues[39].blocked, true);
 });
 
 test('large sprint payloads are trimmed to fit the host reply budget and still report total', async () => {

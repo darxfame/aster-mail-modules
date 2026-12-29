@@ -1,6 +1,6 @@
 export const DEFAULT_POINTS_FIELD = 'customfield_10016';
 export const DEFAULT_POINTS_PER_DAY = 8;
-// shortcut: the host drops any network reply over 64 KiB and reports it as a network error; 20 issues with full status and assignee stay near 26 KiB, upgrade to field trimming if a page grows
+// shortcut: the host drops any network reply over 64 KiB and reports it as a network error; the first page is PAGE_SIZE issues and the rest are sized by it, upgrade to field trimming if one issue is too heavy
 export const MAX_ISSUES = 200;
 export const PAGE_SIZE = 20;
 export const MAX_PAGES = 10;

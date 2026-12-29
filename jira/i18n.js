@@ -6,6 +6,8 @@ const en = {
   'Подключение к Jira': 'Jira connection',
   'Адрес сайта': 'Site address',
   'Электронная почта аккаунта Atlassian': 'Atlassian account email (Jira Cloud only)',
+  'Владелец токена': 'Token owner',
+  'Логин, почта или имя в Jira владельца токена. Его задачи показываются и сортируются первыми; пустое поле — определить владельца по профилю токена.': 'Jira username, email or display name of the token owner. Their issues are shown and sorted first; leave empty to detect the owner from the token profile.',
   'API-токен или Personal Access Token': 'API token or personal access token',
   'Токен хранится защищённо в Aster Mail. Для Jira Cloud создайте API-токен в профиле Atlassian: «Настройки» → «Безопасность» → «API-токены». Для Jira Server или Data Center создайте Personal Access Token в профиле Jira.': 'The token is stored securely by Aster Mail. For Jira Cloud create an API token in your Atlassian profile: Settings → Security → API tokens. For Jira Server or Data Center create a personal access token in your Jira profile.',
   'Токен сохранён. Оставьте поле пустым, чтобы сохранить его для этого же сервера.': 'Token saved. Leave the field blank to keep it for the same server.',

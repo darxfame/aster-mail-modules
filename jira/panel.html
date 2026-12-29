@@ -14,6 +14,8 @@
       <form id="settings">
         <label><span data-text>Адрес сайта</span><input id="server" name="server" placeholder="company.atlassian.net" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
         <label id="email-row"><span data-text>Электронная почта аккаунта Atlassian</span><input id="email" name="email" type="email" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label><span data-text>Владелец токена</span><input id="owner" name="owner" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ivan.petrov"></label>
+        <p class="note" data-text>Логин, почта или имя в Jira владельца токена. Его задачи показываются и сортируются первыми; пустое поле — определить владельца по профилю токена.</p>
         <label><span data-text>API-токен или Personal Access Token</span><input id="token" name="token" type="password" maxlength="4096" autocomplete="off" spellcheck="false"></label>
         <p id="token-hint" class="note"></p>
         <p class="note" data-text>Токен хранится защищённо в Aster Mail. Для Jira Cloud создайте API-токен в профиле Atlassian: «Настройки» → «Безопасность» → «API-токены». Для Jira Server или Data Center создайте Personal Access Token в профиле Jira.</p>

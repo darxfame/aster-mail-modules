@@ -1,7 +1,7 @@
 {
   "apiVersion": 1,
   "id": "app.astermail.jira",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "integration",
   "name": "Jira · спринт",
   "main": "main.js",
@@ -69,6 +69,13 @@
       "file": "day.html",
       "slot": "day",
       "height": 360
+    },
+    {
+      "id": "workspace",
+      "title": "Jira · спринт",
+      "file": "day.html",
+      "slot": "workspace",
+      "height": 500
     }
   ],
   "files": [

@@ -372,6 +372,35 @@ test('sortIssues puts my issues first, then other open work, then done, keeping 
   assert.deepEqual(sortIssues(list, { key: 'absent' }).map(item => item.key), ['I1', 'O1', 'O2', 'O3', 'N1', 'N2', 'U1', 'D', 'M3']);
 });
 
+test('a configured token owner is saved and sorts their issues first without asking /myself', async () => {
+  const mine = { name: 'ivan.petrov', displayName: 'Ivan Petrov', emailAddress: 'ivan@example.test' };
+  const f = await fixture(input => {
+    if (input.url.endsWith('/sprint?state=active')) return { values: [sprint] };
+    if (input.url.endsWith('/myself')) throw new Error('myself must not be requested when owner is set');
+    return issuesPage([issue('ABC-1', 3, 'new', undefined, { name: 'other.user', displayName: 'Other User' }), issue('ABC-2', 1, 'done', undefined, mine), issue('ABC-3', 5, 'new', undefined, { accountId: 'ivan-acc' })]);
+  });
+  const saved = await f.commands.save({ ...configured, owner: '  Ivan.Petrov ' });
+  assert.equal(saved.saved, true); assert.equal(saved.owner, 'Ivan.Petrov'); assert.equal(f.state().owner, 'Ivan.Petrov');
+  const result = await f.commands.refresh();
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.issues.map(item => item.key), ['ABC-2', 'ABC-1', 'ABC-3']);
+  assert.equal(f.requests.some(request => request.url.endsWith('/myself')), false);
+  // Changing the owner invalidates the cache key; clearing it restores /myself detection.
+  const before = f.requests.length;
+  await f.commands.save({ ...configured, owner: 'ivan-acc' });
+  assert.deepEqual((await f.commands.refresh()).issues.map(item => item.key), ['ABC-3', 'ABC-1', 'ABC-2']);
+  assert.ok(f.requests.length > before);
+  await f.commands.save({ ...configured, owner: '' });
+  assert.equal((await f.commands.settings()).owner, '');
+  // A new server keeps the owner with the staged settings until approval.
+  f.setNetwork(input => input.url.endsWith('/myself') ? { accountId: 'ivan-acc' } : { values: [sprint] });
+  const staged = await f.commands.save({ ...configured, server: 'https://jira.example.net', email: '', owner: 'ivan-acc' });
+  assert.equal(staged.needsApproval, true); assert.equal(staged.owner, '');
+  assert.equal(f.state().owner, '');
+  const approved = await f.commands['approve-server']();
+  assert.equal(approved.saved, true); assert.equal(f.state().owner, 'ivan-acc'); assert.equal(f.state().server, 'https://jira.example.net');
+});
+
 test('the sprint shows the whole team, risks and structure, and ignores the retired only-mine setting', async () => {
   const rich = (key, points, category, extra = {}) => {
     const item = issue(key, points, category, undefined, extra.assignee === undefined ? { accountId: `acc-${key}`, displayName: extra.name || `Fictional ${key}`, emailAddress: `${key.toLowerCase()}@example.test` } : extra.assignee);

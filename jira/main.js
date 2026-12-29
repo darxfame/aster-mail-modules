@@ -1,6 +1,6 @@
 import {
   DEFAULT_POINTS_FIELD, DEFAULT_POINTS_PER_DAY, MAX_ISSUES, PAGE_SIZE, MAX_PAGES,
-  serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay,
+  serverOrigin, isCloudServer, emailText, tokenText, boardId, pointsField, pointsPerDay, cleanText,
   selectSprint, normalizeIssue, normalizeProfile, sortIssues, analyze, riskOf, summarize, assigneeName, personCapacity
 } from './core.js';
 import { translator, notificationFor } from './i18n.js';
@@ -78,6 +78,7 @@ export async function activate(api, options = {}) {
   const safe = state => ({
     server: state.server || '',
     email: state.email || '',
+    owner: state.owner || '',
     boardId: state.boardId ? String(state.boardId) : '',
     pointsField: state.pointsField || DEFAULT_POINTS_FIELD,
     pointsPerDay: state.pointsPerDay ?? DEFAULT_POINTS_PER_DAY,
@@ -86,7 +87,7 @@ export async function activate(api, options = {}) {
     pendingServer: pending?.server || ''
   });
   const stored = state => ({
-    server: state.server, email: state.email, token: state.token, boardId: state.boardId,
+    server: state.server, email: state.email, owner: state.owner || '', token: state.token, boardId: state.boardId,
     pointsField: state.pointsField, pointsPerDay: state.pointsPerDay, notify: state.notify !== false
   });
   const validStored = state => Boolean(state.server && state.token && state.boardId && state.pointsField && state.pointsPerDay && (!isCloudServer(state.server) || state.email));
@@ -101,7 +102,7 @@ export async function activate(api, options = {}) {
         const context = await api.call('ui.context');
         const tr = translator(context.language);
         const stamp = now();
-        const key = JSON.stringify([state.server, state.email, state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, context.timeZone, context.language]);
+        const key = JSON.stringify([state.server, state.email, state.owner || '', state.boardId, state.pointsField, state.pointsPerDay, state.notify !== false, context.timeZone, context.language]);
         if (!input?.force && cache && cache.key === key && stamp.getTime() >= cache.at && stamp.getTime() - cache.at < CACHE_MS) return cache.result;
         cache = null;
         const fail = value => { cache = null; return value; };
@@ -120,10 +121,15 @@ export async function activate(api, options = {}) {
           cache = { key, result: empty, at: now().getTime() };
           return empty;
         }
-        let profile = isCloudServer(origin) ? normalizeProfile({ emailAddress: state.email }) : null;
-        for (const version of ['2', '3']) {
-          try { profile = normalizeProfile(await get(`${origin}/rest/api/${version}/myself`)) || profile; break; }
-          catch { /* Without a Jira profile, issues are sorted by status only. */ }
+        // An explicit owner replaces /myself, which fails or returns a service account for some tokens.
+        const owner = cleanText(state.owner, 254).toLowerCase();
+        let profile = owner ? normalizeProfile({ accountId: owner, name: owner, key: owner, emailAddress: owner, displayName: owner }) : null;
+        if (!owner) {
+          profile = isCloudServer(origin) ? normalizeProfile({ emailAddress: state.email }) : null;
+          for (const version of ['2', '3']) {
+            try { profile = normalizeProfile(await get(`${origin}/rest/api/${version}/myself`)) || profile; break; }
+            catch { /* Without a Jira profile, issues are sorted by status only. */ }
+          }
         }
         const loadIssues = async field => {
           let startAt = 0, pages = 0, truncated = false, total = null;
@@ -230,11 +236,12 @@ export async function activate(api, options = {}) {
         field = pointsField(input.pointsField);
         perDay = pointsPerDay(input.pointsPerDay);
       } catch (error) { return { ...safe(state), error: error.message }; }
+      const owner = cleanText(input.owner, 254);
       const provided = typeof input.token === 'string' ? input.token.trim() : '';
       if (provided) { try { token = tokenText(provided); } catch { return { ...safe(state), error: 'token' }; } }
       else if (state.server === server && state.token) token = state.token;
       else return { ...safe(state), error: 'token' };
-      const next = { server, email, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false };
+      const next = { server, email, owner, token, boardId: id, pointsField: field, pointsPerDay: perDay, notify: input.notify !== false };
       if (server !== state.server) {
         pending = next;
         cache = null;

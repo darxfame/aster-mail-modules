@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const permissionNames = ['ui', 'storage', 'network', 'calendar.read', 'meeting.draft', 'events', 'meeting.launch', 'auth.session', 'notifications', 'mail.draft'];
-const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations', 'appearance.palette', 'day.views', 'notifications.show', 'network.basic-auth', 'network.origin-grants-any', 'mail.draft'];
+const featureNames = ['meeting.launch', 'auth.session', 'auth.start-origin', 'auth.identity-redirects', 'rpc.error-details', 'network.origin-grants', 'settings.migrations', 'appearance.palette', 'day.views', 'notifications.show', 'network.basic-auth', 'network.origin-grants-any', 'mail.draft', 'workspace.views'];
 function fail() { throw new Error('Invalid catalog or pinned package mismatch'); }
 function keys(value, allowed, required = allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key)) || required.some(key => !Object.hasOwn(value, key))) fail();
@@ -28,7 +28,7 @@ function validateCatalog(catalog) {
     list(entry.permissions, 8, item => permissionNames.includes(item));
     list(entry.networkOrigins, 8, origin); list(entry.networkHeaders, 8, item => typeof item === 'string' && /^x-[a-z][a-z0-9-]{0,63}$/.test(item));
     keys(entry.host, ['apiVersion', 'features']);
-    if (entry.host.apiVersion !== 1) fail(); list(entry.host.features, 8, item => featureNames.includes(item));
+    if (entry.host.apiVersion !== 1) fail(); list(entry.host.features, 12, item => featureNames.includes(item));
     if ((entry.networkOrigins.length || entry.networkHeaders.length) && !entry.permissions.includes('network')) fail();
     if (entry.permissions.includes('notifications') && !entry.host.features.includes('notifications.show')) fail();
     if (entry.permissions.includes('mail.draft') && !entry.host.features.includes('mail.draft')) fail();

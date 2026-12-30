@@ -71,8 +71,8 @@ const en = {
   'У спринта не указаны даты — темп рассчитать нельзя.': 'The sprint has no dates, so pace cannot be calculated.',
   'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.': 'The sprint has not started. Sprint capacity: {capacity} SP.',
   'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.': 'The sprint ended with {remaining} SP left. Move unfinished issues out.',
-  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays. Move out {excess} SP: {keys}.',
-  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Перенесите до середины рабочего дня задачи на {excess} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays counting half of today. Move out {excess} SP by mid-workday: {keys}.',
+  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Нужно перенести {excess} SP, предлагаю {shown} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays. Move out {excess} SP, suggested {shown} SP: {keys}.',
+  'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Нужно перенести до середины рабочего дня {excess} SP, предлагаю {shown} SP: {keys}.': '{remaining} SP left, capacity until the sprint end is {capacity} SP over {days} workdays counting half of today. Move out {excess} SP by mid-workday, suggested {shown} SP: {keys}.',
   'Сегодня выходной — двигать задачи не нужно. Рабочих дней до конца спринта: {days}.': 'Today is a weekend day, so nothing needs to be moved. Workdays left in the sprint: {days}.',
   'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.': '{remaining} SP left, capacity is {capacity} SP over {days} workdays. There are not enough unstarted estimated issues to close the gap by moving them out.',
   'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.': 'Pace is on track: {remaining} SP left, capacity is {capacity} SP over {days} workdays.',
@@ -142,7 +142,9 @@ const en = {
   'Нет задач под фильтры.': 'No issues match the filters.',
   'Перенести задачи': 'Move out issues',
   'Перенести до середины рабочего дня': 'Move out by mid-workday',
-  'Перенести на {points} SP': 'Move out {points} SP'
+  'Перенести на {points} SP': 'Move out {points} SP',
+  'Перенести на {shown} SP': 'Move out {shown} SP',
+  '(не хватает {excess} SP)': '(still missing {excess} SP)'
 };
 
 export const translator = language => value => language === 'en' ? en[value] || value : value;
@@ -169,11 +171,17 @@ export function errorText(result, tr) {
   return text + status;
 }
 
+export function carryOverHeading(analysis, tr) {
+  const shown = analysis.movePoints ?? analysis.excess;
+  const missing = analysis.excess > shown ? ` ${fill(tr('(не хватает {excess} SP)'), { excess: formatPoints(analysis.excess - shown) })}` : '';
+  return `${tr(analysis.midday ? 'Перенести до середины рабочего дня' : 'Перенести задачи')}: ${fill(tr('Перенести на {shown} SP'), { shown: formatPoints(shown) })}${missing}`;
+}
+
 export function paceText(analysis, tr) {
   if (!analysis) return '';
   const values = {
     remaining: formatPoints(analysis.remainingPoints), capacity: formatPoints(analysis.capacity),
-    days: analysis.remainingWorkdays ?? 0, excess: formatPoints(analysis.excess),
+    days: analysis.remainingWorkdays ?? 0, excess: formatPoints(analysis.excess), shown: formatPoints(analysis.movePoints ?? analysis.excess),
     keys: (analysis.suggestions || []).map(issue => `${issue.key} (${formatPoints(issue.points)})`).join(', ')
   };
   const keys = {
@@ -183,8 +191,8 @@ export function paceText(analysis, tr) {
     upcoming: 'Спринт ещё не начался. Ёмкость на спринт: {capacity} SP.',
     overdue: 'Спринт закончился, осталось {remaining} SP. Невыполненные задачи пора перенести.',
     weekend: 'Сегодня выходной — двигать задачи не нужно. Рабочих дней до конца спринта: {days}.',
-    move: 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Перенесите задачи на {excess} SP: {keys}.',
-    'move-midday': 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Перенесите до середины рабочего дня задачи на {excess} SP: {keys}.',
+    move: 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. Нужно перенести {excess} SP, предлагаю {shown} SP: {keys}.',
+    'move-midday': 'Осталось {remaining} SP, ёмкость до конца спринта — {capacity} SP за {days} раб. дн. с учётом середины рабочего дня. Нужно перенести до середины рабочего дня {excess} SP, предлагаю {shown} SP: {keys}.',
     behind: 'Осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн. Не хватает незапущенных оценённых задач, чтобы закрыть спринт переносом.',
     'on-track': 'Темп в норме: осталось {remaining} SP, ёмкость — {capacity} SP за {days} раб. дн.'
   };

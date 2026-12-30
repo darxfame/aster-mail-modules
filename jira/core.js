@@ -249,7 +249,7 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
     }
     if (suggestions.length) {
       const carryOver = [...byPerson.values()].sort((a, b) => b.points - a.points || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      return { ...metrics, status: 'move', suggestions, movePoints: round2(covered), carryOver };
+      return { ...metrics, status: 'move', suggestions, movePoints: round2(covered), shownPoints: round2(covered), carryOver };
     }
     return { ...metrics, status: 'behind', suggestions: [], carryOver: [] };
   }

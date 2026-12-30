@@ -1,4 +1,4 @@
-import { translator, errorText, paceText, fill, reminderDraft } from './i18n.js';
+import { translator, errorText, paceText, carryOverHeading, fill, reminderDraft } from './i18n.js';
 import { FILTER_FIELDS, formatPoints, cleanText, issueFacets, issueMatches } from './core.js';
 const $ = selector => document.querySelector(selector);
 const bridge = window.asterModule;
@@ -154,7 +154,7 @@ function renderCarryOver(analysis) {
   const people = analysis.status === 'move' && Array.isArray(analysis.carryOver) ? analysis.carryOver : [];
   box.hidden = !people.length;
   if (!people.length) { box.replaceChildren(); return; }
-  const heading = `${tr(analysis.midday ? 'Перенести до середины рабочего дня' : 'Перенести задачи')}: ${fill(tr('Перенести на {points} SP'), { points: formatPoints(analysis.excess) })}`;
+  const heading = carryOverHeading(analysis, tr);
   box.replaceChildren(el('h4', null, heading), ...people.map(person => {
     const row = el('div', 'carry-over-person');
     const issues = (person.issues || []).map(issue => `${issue.key} (${formatPoints(issue.points)})`).join(', ');

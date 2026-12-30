@@ -605,14 +605,17 @@ test('pace text and notifications are bounded and localized', async () => {
   const { analyze } = await core;
   const tr = translator('en');
   const tight = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z', name: 'Sprint\u0007‮ name' }, [{ key: 'B', summary: '', status: '', points: 20, category: 'new' }], '2026-12-23', 8);
-  assert.equal(paceText(tight, tr), '20 SP left, capacity until the sprint end is 16 SP over 2 workdays. Move out 4 SP: B (20).');
+  assert.equal(paceText(tight, tr), '20 SP left, capacity until the sprint end is 16 SP over 2 workdays. Move out 4 SP, suggested 20 SP: B (20).');
   assert.equal(errorText({ error: 'auth', status: 401 }, tr), 'Jira rejected sign-in. Check the token, and for Jira Cloud the email and API token. HTTP 401.');
   const note = notificationFor(tight, { id: '7', name: 'Sprint ' + 'x'.repeat(200) + '\n' }, tr);
   assert.ok(note.title.length <= 120); assert.ok(note.body.length <= 400); assert.doesNotMatch(note.body, /[\u0000-\u001f\u007f‪-‮⁦-⁩]/);
   assert.equal(notificationFor({ status: 'on-track' }, sprint, tr), null);
 
   const fractional = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z' }, [{ key: 'A', summary: '', status: '', points: 6, category: 'indeterminate' }, { key: 'B', summary: '', status: '', points: 1.5, category: 'new' }], '2026-12-23', 4);
-  assert.equal(paceText(fractional, tr), '7.5 SP left, capacity until the sprint end is 6 SP over 2 workdays counting half of today. Move out 1.5 SP by mid-workday: B (1.5).');
+  assert.equal(paceText(fractional, tr), '7.5 SP left, capacity until the sprint end is 6 SP over 2 workdays counting half of today. Move out 1.5 SP by mid-workday, suggested 1.5 SP: B (1.5).');
+  const short = analyze({ ...sprint, endDate: '2026-12-24T00:00:00Z' }, [{ key: 'A', summary: '', status: '', points: 30, category: 'indeterminate' }, { key: 'B', summary: '', status: '', points: 1, category: 'new' }, { key: 'C', summary: '', status: '', points: 0.5, category: 'new' }], '2026-12-23', 4);
+  assert.equal(short.movePoints, 1.5); assert.equal(short.excess, 25.5); assert.equal(short.shownPoints, 1.5);
+  assert.equal(paceText(short, tr), '31.5 SP left, capacity until the sprint end is 6 SP over 2 workdays counting half of today. Move out 25.5 SP by mid-workday, suggested 1.5 SP: B (1), C (0.5).');
   const middayNote = notificationFor(fractional, { id: '7', name: 'Sprint 12' }, tr);
   assert.equal(middayNote.body, '“Sprint 12”: 7.5 SP left, 6 SP fits in 2 workdays counting half of today. Move out by mid-workday: B (1.5).');
   assert.match(middayNote.signature, /\|midday\|/);
@@ -661,13 +664,14 @@ test('sprint carry-over groups the suggested issues per assignee with totals and
   for (const result of statuses) assert.deepEqual(result.carryOver, []);
 });
 
-test('sprint carry-over heading is localized for whole and half workdays', async () => {
-  const { translator, fill } = await i18n;
-  const heading = (tr, analysis) => `${tr(analysis.midday ? 'Перенести до середины рабочего дня' : 'Перенести задачи')}: ${fill(tr('Перенести на {points} SP'), { points: analysis.excess })}`;
+test('sprint carry-over heading shows the listed total and the missing deficit, localized', async () => {
+  const { translator, carryOverHeading } = await i18n;
   const ru = translator('ru'), en = translator('en');
-  assert.equal(heading(ru, { midday: false, excess: 13 }), 'Перенести задачи: Перенести на 13 SP');
-  assert.equal(heading(en, { midday: true, excess: 27 }), 'Move out by mid-workday: Move out 27 SP');
-  assert.equal(heading(ru, { midday: true, excess: 0.5 }), 'Перенести до середины рабочего дня: Перенести на 0.5 SP');
+  assert.equal(carryOverHeading({ midday: false, excess: 13, movePoints: 17 }, ru), 'Перенести задачи: Перенести на 17 SP');
+  assert.equal(carryOverHeading({ midday: true, excess: 20, movePoints: 27 }, en), 'Move out by mid-workday: Move out 27 SP');
+  assert.equal(carryOverHeading({ midday: true, excess: 26, movePoints: 5.5 }, ru), 'Перенести до середины рабочего дня: Перенести на 5.5 SP (не хватает 20.5 SP)');
+  assert.equal(carryOverHeading({ midday: false, excess: 0.5, movePoints: 0.5 }, ru), 'Перенести задачи: Перенести на 0.5 SP');
+  assert.equal(carryOverHeading({ midday: false, excess: 26, movePoints: 5.5 }, en), 'Move out issues: Move out 5.5 SP (still missing 20.5 SP)');
 });
 
 test('day view filters match assignee, status, type, priority and labels', async () => {

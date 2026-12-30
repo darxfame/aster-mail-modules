@@ -45,13 +45,13 @@ test('corporate identity redirects require an explicit declaration and compatibl
   assert.throws(() => C.validateCatalog({ schemaVersion: 1, modules: [{ ...current, host: { ...current.host, features: current.host.features.filter(value => value !== 'auth.identity-redirects') } }] }));
 });
 
-test('Jira package declares notifications, optional Atlassian and custom origins and day views with matching host features', () => {
+test('Jira package declares notifications, optional Atlassian and custom origins and workspace views with matching host features', () => {
   const jira = require('../jira/module.json');
   const jiraFiles = () => new Map(['module.json', ...jira.files].map(file => [file, fs.readFileSync(path.join(__dirname, '../jira', file))]));
-  const current = { id: jira.id, name: jira.name, version: jira.version, source: { repository: 'https://github.com/darxfame/aster-mail-modules', directory: 'jira', commit: 'a'.repeat(40) }, sha256: C.fingerprint(jiraFiles()), permissions: jira.permissions, networkOrigins: jira.networkOrigins, networkHeaders: [], optionalOrigins: jira.optionalOrigins, host: { apiVersion: 1, features: ['rpc.error-details', 'network.origin-grants', 'settings.migrations', 'day.views', 'notifications.show', 'network.basic-auth', 'network.origin-grants-any', 'mail.draft', 'workspace.views'] } };
+  const current = { id: jira.id, name: jira.name, version: jira.version, source: { repository: 'https://github.com/darxfame/aster-mail-modules', directory: 'jira', commit: 'a'.repeat(40) }, sha256: C.fingerprint(jiraFiles()), permissions: jira.permissions, networkOrigins: jira.networkOrigins, networkHeaders: [], optionalOrigins: jira.optionalOrigins, host: { apiVersion: 1, features: ['rpc.error-details', 'network.origin-grants', 'settings.migrations', 'notifications.show', 'network.basic-auth', 'network.origin-grants-any', 'mail.draft', 'workspace.views'] } };
   assert.equal(C.verifyEntry(current, jiraFiles()), true);
   assert.deepEqual(jira.optionalOrigins, [{ domain: 'atlassian.net', includeSubdomains: true }, { domain: '*', includeSubdomains: true }]);
-  assert.deepEqual(jira.views.map(view => view.slot).sort(), ['day', 'panel', 'workspace']);
+  assert.deepEqual(jira.views.map(view => view.slot).sort(), ['panel', 'workspace']);
   assert.deepEqual(jira.views.find(view => view.slot === 'workspace').file, 'day.html');
   assert.throws(() => C.verifyEntry(current, jiraFiles(), { features: current.host.features.filter(value => value !== 'workspace.views'), fromFiles() {} }));
   assert.throws(() => C.validateCatalog({ schemaVersion: 1, modules: [{ ...current, host: { ...current.host, features: current.host.features.filter(value => value !== 'notifications.show') } }] }));

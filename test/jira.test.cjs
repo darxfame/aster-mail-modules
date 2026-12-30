@@ -622,6 +622,54 @@ test('pace text and notifications are bounded and localized', async () => {
   assert.equal(notificationFor(weekend, { id: '7', name: 'Sprint 12' }, tr), null);
 });
 
+test('sprint carry-over groups the suggested issues per assignee with totals and an unassigned row', async () => {
+  const { analyze } = await core;
+  const end = { ...sprint, endDate: '2027-02-23T00:00:00.000Z' };
+  const mk = (key, points, assignee, category = 'new') => ({ key, summary: '', status: '', points, category, assignee });
+  const team = analyze(end, [
+    mk('K-1', 5, { accountId: 'acc-beta', displayName: 'Beta Person1' }),
+    mk('K-2', 8, { accountId: 'acc-alpha', displayName: 'Alpha Person1' }),
+    mk('K-3', 3, { accountId: 'acc-beta', displayName: 'Beta Person1' }),
+    mk('K-4', 4, null),
+    mk('K-5', 1, { accountId: 'acc-gamma', displayName: 'Gamma Person1' }),
+    mk('K-0', 10, null, 'indeterminate')
+  ], '2027-02-22', 8);
+  assert.equal(team.status, 'move');
+  assert.equal(team.capacity, 16);
+  assert.equal(team.excess, 15);
+  assert.equal(team.movePoints, 17);
+  assert.equal(team.carryOver.reduce((sum, row) => sum + row.points, 0), team.movePoints);
+  assert.deepEqual(team.carryOver, [
+    { id: 'acc-alpha', name: 'Alpha Person1', email: '', points: 8, issues: [{ key: 'K-2', points: 8 }] },
+    { id: 'acc-beta', name: 'Beta Person1', email: '', points: 5, issues: [{ key: 'K-1', points: 5 }] },
+    { id: '', name: '', email: '', points: 4, issues: [{ key: 'K-4', points: 4 }] }
+  ]);
+  const withUnassigned = analyze(end, [mk('K-6', 20, null)], '2027-02-22', 8);
+  assert.equal(withUnassigned.status, 'move');
+  assert.deepEqual(withUnassigned.carryOver, [{ id: '', name: '', email: '', points: 20, issues: [{ key: 'K-6', points: 20 }] }]);
+
+  const quiet = { ...sprint, endDate: '2027-02-22T00:00:00.000Z' };
+  const statuses = [
+    analyze(quiet, [mk('K-7', 2, null)], '2027-02-22', 8),
+    analyze(quiet, [], '2027-02-22', 8),
+    analyze({ ...quiet, endDate: '' }, [mk('K-8', 2, null)], '2027-02-22', 8),
+    analyze(quiet, [mk('K-9', 2, null)], '2027-02-27', 8),
+    analyze(quiet, [mk('K-10', 2, null)], '2027-02-23', 8),
+    analyze({ ...quiet, startDate: '2027-02-22T00:00:00.000Z' }, [mk('K-11', 2, null)], '2027-02-16', 8)
+  ];
+  assert.deepEqual(statuses.map(result => result.status), ['on-track', 'no-points', 'undated', 'weekend', 'overdue', 'upcoming']);
+  for (const result of statuses) assert.deepEqual(result.carryOver, []);
+});
+
+test('sprint carry-over heading is localized for whole and half workdays', async () => {
+  const { translator, fill } = await i18n;
+  const heading = (tr, analysis) => `${tr(analysis.midday ? 'Перенести до середины рабочего дня' : 'Перенести задачи')}: ${fill(tr('Перенести на {points} SP'), { points: analysis.excess })}`;
+  const ru = translator('ru'), en = translator('en');
+  assert.equal(heading(ru, { midday: false, excess: 13 }), 'Перенести задачи: Перенести на 13 SP');
+  assert.equal(heading(en, { midday: true, excess: 27 }), 'Move out by mid-workday: Move out 27 SP');
+  assert.equal(heading(ru, { midday: true, excess: 0.5 }), 'Перенести до середины рабочего дня: Перенести на 0.5 SP');
+});
+
 test('day view filters match assignee, status, type, priority and labels', async () => {
   const { issueFacets, issueMatches } = await core;
   const tr = value => value;

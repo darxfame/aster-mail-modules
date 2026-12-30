@@ -139,7 +139,10 @@ const en = {
   'Черновик напоминания для {name} открыт в окне письма. Отправьте его вручную.': 'A reminder draft for {name} is open in the compose window. Send it manually.',
   'Модулю нужно разрешение на черновики писем. Включите его в настройках модуля.': 'The module needs permission to create email drafts. Enable it in the module settings.',
   'Не удалось открыть черновик письма. Проверьте разрешение модуля на черновики писем.': 'Could not open the email draft. Check the module permission for email drafts.',
-  'Нет задач под фильтры.': 'No issues match the filters.'
+  'Нет задач под фильтры.': 'No issues match the filters.',
+  'Перенести задачи': 'Move out issues',
+  'Перенести до середины рабочего дня': 'Move out by mid-workday',
+  'Перенести на {points} SP': 'Move out {points} SP'
 };
 
 export const translator = language => value => language === 'en' ? en[value] || value : value;

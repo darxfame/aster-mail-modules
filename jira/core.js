@@ -211,12 +211,12 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
   // Fractional story points allow half-day capacity, so the check happens at mid-workday.
   const halfDay = (issues || []).some(issue => issue && issue.category !== 'done' && issue.points != null && Math.abs(issue.points - Math.round(issue.points)) > 1e-9);
   const base = { totalPoints, donePoints, remainingPoints, missingPoints, halfDay };
-  if (totalPoints <= 0) return { ...base, status: 'no-points', suggestions: [] };
-  if (remainingPoints <= 0) return { ...base, status: 'complete', suggestions: [] };
+  if (totalPoints <= 0) return { ...base, status: 'no-points', suggestions: [], carryOver: [] };
+  if (remainingPoints <= 0) return { ...base, status: 'complete', suggestions: [], carryOver: [] };
   const start = dateOnly(sprint?.startDate), end = dateOnly(sprint?.endDate);
-  if (!start || !end || end < start) return { ...base, status: 'undated', suggestions: [] };
+  if (!start || !end || end < start) return { ...base, status: 'undated', suggestions: [], carryOver: [] };
   const totalWorkdays = workdaysBetween(start, end);
-  if (totalWorkdays <= 0) return { ...base, status: 'undated', suggestions: [] };
+  if (totalWorkdays <= 0) return { ...base, status: 'undated', suggestions: [], carryOver: [] };
   let elapsedWorkdays, remainingWorkdays;
   if (day < start) { elapsedWorkdays = 0; remainingWorkdays = totalWorkdays; }
   else if (day > end) { elapsedWorkdays = totalWorkdays; remainingWorkdays = 0; }
@@ -227,13 +227,13 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
   const excess = round2(Math.max(0, remainingPoints - capacity));
   const requiredPerDay = remainingWorkdays > 0 ? round2(remainingPoints / remainingWorkdays) : null;
   const metrics = { ...base, midday, totalWorkdays, elapsedWorkdays, remainingWorkdays, capacity, expectedDone, excess, requiredPerDay };
-  if (day < start) return { ...metrics, status: 'upcoming', suggestions: [] };
+  if (day < start) return { ...metrics, status: 'upcoming', suggestions: [], carryOver: [] };
   // No move recommendations or overdue reminders on weekends.
   const weekday = new Date(utcMs(day)).getUTCDay();
-  if (weekday === 0 || weekday === 6) return { ...metrics, status: 'weekend', suggestions: [] };
-  if (remainingWorkdays === 0) return { ...metrics, status: 'overdue', suggestions: [] };
+  if (weekday === 0 || weekday === 6) return { ...metrics, status: 'weekend', suggestions: [], carryOver: [] };
+  if (remainingWorkdays === 0) return { ...metrics, status: 'overdue', suggestions: [], carryOver: [] };
   if (excess > 0) {
-    const suggestions = [];
+    const suggestions = [], byPerson = new Map();
     let covered = 0;
     const candidates = (issues || []).filter(issue => issue.category === 'new' && issue.points > 0)
       .sort((a, b) => b.points - a.points || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -241,11 +241,19 @@ export function analyze(sprint, issues, today, perDay = DEFAULT_POINTS_PER_DAY) 
       if (covered >= excess) break;
       suggestions.push({ key: issue.key, summary: issue.summary, status: issue.status, points: issue.points });
       covered = round2(covered + issue.points);
+      const person = personOf(issue.assignee) || { id: '', name: '', email: '' };
+      const row = byPerson.get(person.id) || { ...person, points: 0, issues: [] };
+      row.points = round2(row.points + issue.points);
+      row.issues.push({ key: issue.key, points: issue.points });
+      byPerson.set(person.id, row);
     }
-    if (suggestions.length) return { ...metrics, status: 'move', suggestions, movePoints: round2(covered) };
-    return { ...metrics, status: 'behind', suggestions: [] };
+    if (suggestions.length) {
+      const carryOver = [...byPerson.values()].sort((a, b) => b.points - a.points || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return { ...metrics, status: 'move', suggestions, movePoints: round2(covered), carryOver };
+    }
+    return { ...metrics, status: 'behind', suggestions: [], carryOver: [] };
   }
-  return { ...metrics, status: 'on-track', suggestions: [] };
+  return { ...metrics, status: 'on-track', suggestions: [], carryOver: [] };
 }
 
 // Risk flags only apply to open issues: done work never needs a reminder.

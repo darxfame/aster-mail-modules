@@ -149,6 +149,19 @@ function refreshView() {
   else if (tab === 'structure') renderStructure(current);
   else renderBoard(applyFilters());
 }
+function renderCarryOver(analysis) {
+  const box = $('#carry-over');
+  const people = analysis.status === 'move' && Array.isArray(analysis.carryOver) ? analysis.carryOver : [];
+  box.hidden = !people.length;
+  if (!people.length) { box.replaceChildren(); return; }
+  const heading = `${tr(analysis.midday ? 'Перенести до середины рабочего дня' : 'Перенести задачи')}: ${fill(tr('Перенести на {points} SP'), { points: formatPoints(analysis.excess) })}`;
+  box.replaceChildren(el('h4', null, heading), ...people.map(person => {
+    const row = el('div', 'carry-over-person');
+    const issues = (person.issues || []).map(issue => `${issue.key} (${formatPoints(issue.points)})`).join(', ');
+    row.append(el('span', 'person-name', person.id ? cleanText(person.name, 80) : tr('Без исполнителя')), el('span', 'carry-over-points', `${formatPoints(person.points)} SP`), el('span', 'person-issues', issues));
+    return row;
+  }));
+}
 function render(result) {
   const analysis = result?.analysis;
   $('#content').hidden = !result?.sprint;
@@ -166,6 +179,7 @@ function render(result) {
   const issues = Array.isArray(result.issues) ? result.issues : [];
   $('#count').textContent = String(issues.length) + (analysis.missingPoints ? ` · ${fill(tr('Задачи без оценки: {count}'), { count: analysis.missingPoints })}` : '');
   $('#pace').textContent = paceText(analysis, tr);
+  renderCarryOver(analysis);
   const fieldNote = $('#field-note');
   if (result.effectivePointsField && result.effectivePointsField !== result.pointsField) {
     fieldNote.textContent = fill(tr('Поле сторипоинтов определено автоматически: {field}.'), { field: result.effectivePointsField });
